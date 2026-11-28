@@ -444,6 +444,9 @@ else{
  return action.kind==='read'?JSON.parse(result.stdout):{body:'Antwortentwurf in Outlook geöffnet. Bitte Empfänger und Inhalt prüfen und selbst senden.'};
  }finally{localBusy=false}
  });
- win.loadURL(url+'/?app=1');
+ await ses.clearCache();
+ await ses.clearStorageData({origin:url,storages:['serviceworkers','cachestorage']});
+ win.loadURL(url+'/?app=1&build='+encodeURIComponent(app.getVersion())+'&fresh='+Date.now());
+ win.webContents.on('did-finish-load',()=>win.setTitle('INTEL AI CORE | Control Diagnose '+app.getVersion()));
  }).catch(error=>{console.error('CORE startup failed',error);app.quit()});
 }
