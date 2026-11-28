@@ -612,12 +612,14 @@ function Assistant(){
       try{if(forceSpeech||handsFree||profile.speech)await speak(answer,ticket)}finally{if(ticket===sequence.current){if(handsFree){followupUntil.current=Date.now()+30000;setAwaitingCommand(true)}setPhase('STANDBY')}}
       return
     }
-    const registered=clean.match(/^(?:öffne|starte)\s+(?:(?:bitte|das programm|die app)\s+)?(.{1,120}?)[.!?]?$/i)
-    if(registered&&local?.control&&!/\b(?:und|danach|anschließend)\b/i.test(registered[1])){
+    const launchText=clean.replace(/^(?:hey\s+(?:core|kor)|core)[,\s]+/i,'').replace(/^(?:bitte\s+|(?:kannst|könntest|würdest) du\s+(?:bitte\s+)?)/i,'').replace(/[.!?]+$/,'').trim()
+    const registered=launchText.match(/^(?:öffne|öffnen|starte|starten)\s+(?:(?:bitte|mir|das programm|die app)\s+)*(.{1,120}?)$/i)||launchText.match(/^(?:(?:mir|bitte)\s+)*(.{1,120}?)\s+(?:öffnen|starten|aufmachen)(?:\s+bitte)?$/i)
+    const appQuery=registered?.[1].replace(/^(?:mir|bitte|meinen|meine|den|die|das)\s+/i,'').replace(/\s+bitte$/i,'').trim()
+    if(appQuery&&local?.control&&!/\b(?:und|danach|anschließend)\b/i.test(appQuery)){
       const ticket=existingTicket??++sequence.current
       engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setInput('');setNotice('')
       try{
-        const answer=await local.control({kind:'registered-app',query:registered[1]})
+        const answer=await local.control({kind:'registered-app',query:appQuery})
         if(ticket!==sequence.current)return
         setMessages(previous=>[...previous,{role:'user',content:clean},{role:'assistant',content:answer}])
         if(forceSpeech||handsFree||profile.speech)await speak(answer,ticket)
