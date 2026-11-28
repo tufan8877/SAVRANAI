@@ -15,9 +15,9 @@ export function SidePanel({title,close,children}:{title:string;close:()=>void;ch
     {children}
   </aside>
 }
-export function History({chats,id,messages,newChat,open,refresh,report,speak,busy,guest,localMode=false,localChange}:{
+export function History({chats,id,messages,newChat,open,refresh,report,speak,busy,guest,localMode=false,localChange,openSettings}:{
   chats:Chat[];id?:string;messages:Message[];newChat:()=>void;open:(id:string)=>void;
-  refresh:()=>Promise<void>;report:(error:unknown)=>void;speak:(text:string)=>void;busy:boolean;guest:boolean;localMode?:boolean;localChange?:(id:string,title?:string)=>void
+  refresh:()=>Promise<void>;report:(error:unknown)=>void;speak:(text:string)=>void;busy:boolean;guest:boolean;localMode?:boolean;localChange?:(id:string,title?:string)=>void;openSettings?:()=>void
 }) {
   const [search,setSearch]=useState('')
   const [results,setResults]=useState<Chat[]>()
@@ -51,22 +51,25 @@ export function History({chats,id,messages,newChat,open,refresh,report,speak,bus
       await refresh()
     }catch(error){report(error)}
   }
+  const visible=(search.trim()?(localMode?chats.filter(c=>c.title.toLowerCase().includes(search.toLowerCase())):(results||[])):chats).slice().sort((a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at));
+  const group=(date:string)=>{const d=new Date(date);const now=new Date();const yesterday=new Date();yesterday.setDate(now.getDate()-1);return d.toDateString()===now.toDateString()?'Heute':d.toDateString()===yesterday.toDateString()?'Gestern':'Älter'};
   return <>
-    <button className="action-btn" onClick={newChat} disabled={busy}><Plus size={16}/> Neues Gespräch</button>
+    <button className="action-btn history-new" onClick={newChat} disabled={busy}><Plus size={16}/> Neues Gespräch</button>
     {guest?<p className="muted">Das Gespräch ist nur in diesem Tab verfügbar.</p>:<>
     <label className="search-field"><Search size={16}/><input placeholder="Gespräche suchen" aria-label="Gespräche suchen" value={search} maxLength={150} onChange={e=>{setSearch(e.target.value);setResults(undefined)}}/></label>
     <div className="chat-list">
-      {(search.trim()?(localMode?chats.filter(c=>c.title.toLowerCase().includes(search.toLowerCase())):(results||[])):chats).map(chat=>
+      {visible.map((chat,index)=><div key={chat.id} className="history-item">{(index===0||group(visible[index-1].updated_at)!==group(chat.updated_at))&&<h3 className="history-group">{group(chat.updated_at)}</h3>}
         <div key={chat.id} className={'chat-row '+(chat.id===id?'selected':'')}>
           {editing===chat.id?<form onSubmit={e=>{e.preventDefault();void change(chat)}}><input aria-label="Gesprächstitel" value={title} maxLength={150} required onChange={e=>setTitle(e.target.value)}/><button>Speichern</button><button type="button" onClick={()=>setEditing(undefined)}>Abbrechen</button></form>:
           <><button className="chat-name" disabled={busy} onClick={()=>open(chat.id)}>{chat.title}</button>
-          <button className="icon-button" aria-label="Gesprächsoptionen" onClick={()=>setMenu(menu===chat.id?undefined:chat.id)}><Ellipsis size={18}/></button>{menu===chat.id&&<><button aria-label="Umbenennen" className="icon-button" disabled={busy} onClick={()=>{setEditing(chat.id);setTitle(chat.title)}}><Pencil size={14}/></button>
-          <button aria-label="Löschen" className="icon-button" disabled={busy} onClick={()=>void change(chat,true)}><Trash2 size={14}/></button></>}</>}
-        </div>)}
+          <button className="icon-button" aria-label="Gesprächsoptionen" onClick={()=>setMenu(menu===chat.id?undefined:chat.id)}><Ellipsis size={18}/></button>{menu===chat.id&&<div className="history-menu"><button aria-label="Umbenennen" className="icon-button" disabled={busy} onClick={()=>{setEditing(chat.id);setTitle(chat.title)}}><Pencil size={14}/> Umbenennen</button>
+          <button aria-label="Löschen" className="icon-button" disabled={busy} onClick={()=>void change(chat,true)}><Trash2 size={14}/> Löschen</button></div>}</>}
+        </div></div>)}
       {!search.trim()&&!chats.length&&<p className="muted">Noch keine gespeicherten Gespräche.</p>}
-      {search.trim()&&results?.length===0&&<p className="muted">Keine passenden Gespräche.</p>}
+      {search.trim()&&visible.length===0&&<p className="muted">Keine passenden Gespräche.</p>}
     </div>
     </>}
+    {localMode&&openSettings&&<button className="history-settings" onClick={openSettings}>Einstellungen</button>}
     {!localMode&&!!messages.length&&<section className="transcript" aria-label="Nachrichten im aktuellen Gespräch">{messages.map((m,i)=><article key={m.id||i}>
       <header>{m.role==='assistant'?'CORE':'Du'}<span>
       {m.role==='assistant'&&<button className="icon-button" aria-label="Vorlesen" disabled={busy} onClick={()=>speak(m.content)}><AudioLines size={14}/></button>}
