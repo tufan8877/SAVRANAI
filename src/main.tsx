@@ -619,7 +619,14 @@ function Assistant(){
       const ticket=existingTicket??++sequence.current
       engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setInput('');setNotice('')
       try{
-        const answer=await local.control({kind:'registered-app',query:appQuery})
+        let answer:string
+        try{answer=await local.control({kind:'desktop-icon',name:appQuery})}
+        catch(error){
+          if(ticket!==sequence.current)return
+          const message=String(error)
+          if(!message.includes('Kein eindeutiges sichtbares Desktop-Symbol gefunden'))throw error
+          answer=await local.control({kind:'registered-app',query:appQuery})
+        }
         if(ticket!==sequence.current)return
         setMessages(previous=>[...previous,{role:'user',content:clean},{role:'assistant',content:answer}])
         if(forceSpeech||handsFree||profile.speech)await speak(answer,ticket)
