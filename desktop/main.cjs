@@ -255,6 +255,32 @@ else{
  const apps={notepad:'notepad.exe',calculator:'calc.exe',explorer:'explorer.exe'};
  if(!action||typeof action!=='object')throw new Error('Ungültige Aktion');
  const kind=action.kind;
+ if(['mouse-button','scroll','shortcut'].includes(kind)){
+ const shortcuts={copy:'^c',paste:'^v',selectall:'^a',undo:'^z',redo:'^y',save:'^s',find:'^f',backspace:'{BACKSPACE}'};
+ if(kind==='shortcut'&&!Object.hasOwn(shortcuts,action.key))throw Error('Tastenkombination nicht erlaubt');
+ if(kind==='mouse-button'&&!['left','right','double'].includes(action.button))throw Error('Ungültige Maustaste');
+ if(kind==='scroll'&&(!Number.isInteger(action.amount)||Math.abs(action.amount)>10||action.amount===0))throw Error('Ungültiger Scrollwert');
+ localBusy=true;
+ try{
+ const consent=await dialog.showMessageBox(win,{type:'warning',title:'CORE Control',message:kind==='shortcut'?'Tastenkombination: '+action.key:kind==='scroll'?'Scrollen: '+action.amount:'Mausaktion: '+action.button,detail:'Nach Freigabe hast du 3 Sekunden, um das Zielfenster oder die Mausposition auszuwählen.',buttons:['Abbrechen','Ausführen'],defaultId:0,cancelId:0});
+ if(consent.response!==1)return 'Aktion abgebrochen.';
+ win.hide();
+ try{
+ await new Promise(resolve=>setTimeout(resolve,3000));
+ let script;
+ if(kind==='shortcut')script="Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('"+shortcuts[action.key]+"')";
+ else{
+ script="Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class CoreInput { [DllImport(\"user32.dll\")] public static extern void mouse_event(uint f,uint x,uint y,int d,UIntPtr e); }'; ";
+ const event=(flag,data=0)=>"[CoreInput]::mouse_event("+flag+",0,0,"+data+",[UIntPtr]::Zero); ";
+ if(kind==='scroll')script+=event(2048,action.amount*120);
+ else if(action.button==='right')script+=event(8)+event(16);
+ else {script+=event(2)+event(4);if(action.button==='double')script+="Start-Sleep -Milliseconds 80; "+event(2)+event(4);}
+ }
+ await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$ErrorActionPreference='Stop'; "+script],{timeout:10000,windowsHide:true});
+ return 'Eingabe ausgeführt. Bitte Ergebnis prüfen.';
+ }finally{if(!win.isDestroyed())win.showInactive()}
+ }finally{localBusy=false}
+ }
  if(kind==='uia-inspect'||kind==='uia-invoke'){
  if(kind==='uia-invoke'&&(typeof action.name!=='string'||!action.name.trim()||action.name.length>200))throw new Error('Ungültiger Elementname.');
  localBusy=true;
