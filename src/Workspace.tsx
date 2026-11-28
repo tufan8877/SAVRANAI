@@ -1,6 +1,6 @@
 import {useEffect,useState,type FormEvent,type ReactNode} from 'react'
 import type {Session} from '@supabase/supabase-js'
-import {AudioLines,Copy,LogOut,Pencil,Plus,Search,Trash2,X} from 'lucide-react'
+import {AudioLines,Copy,LogOut,Ellipsis,Pencil,Plus,Search,Trash2,X} from 'lucide-react'
 import {api,db,messageFor,type Chat,type Config,type Memory,type MemoryCategory,type Message,type Profile} from './data'
 
 export type Panel = 'history'|'settings'|'memory'|'integrations'|'profile'|null
@@ -15,9 +15,9 @@ export function SidePanel({title,close,children}:{title:string;close:()=>void;ch
     {children}
   </aside>
 }
-export function History({chats,id,messages,newChat,open,refresh,report,speak,busy,guest,localMode=false}:{
+export function History({chats,id,messages,newChat,open,refresh,report,speak,busy,guest,localMode=false,localChange}:{
   chats:Chat[];id?:string;messages:Message[];newChat:()=>void;open:(id:string)=>void;
-  refresh:()=>Promise<void>;report:(error:unknown)=>void;speak:(text:string)=>void;busy:boolean;guest:boolean;localMode?:boolean
+  refresh:()=>Promise<void>;report:(error:unknown)=>void;speak:(text:string)=>void;busy:boolean;guest:boolean;localMode?:boolean;localChange?:(id:string,title?:string)=>void
 }) {
   const [search,setSearch]=useState('')
   const [results,setResults]=useState<Chat[]>()
@@ -34,12 +34,14 @@ export function History({chats,id,messages,newChat,open,refresh,report,speak,bus
     },250)
     return ()=>{clearTimeout(timer);request.abort()}
   },[search,chats,report,guest,localMode])
+  const [menu,setMenu]=useState<string>()
   const [editing,setEditing]=useState<string>()
   const [title,setTitle]=useState('')
   const [copied,setCopied]=useState<number>()
   async function change(chat:Chat,remove=false) {
-    if(!db)return
     if(remove&&!confirm('Dieses Gespräch und alle Nachrichten löschen?'))return
+    if(localMode){localChange?.(chat.id,remove?undefined:title.trim());setEditing(undefined);setMenu(undefined);return}
+    if(!db)return
     try {
       const result=remove?await db.from('conversations').delete().eq('id',chat.id):
         await db.from('conversations').update({title:title.trim()}).eq('id',chat.id)
@@ -58,14 +60,14 @@ export function History({chats,id,messages,newChat,open,refresh,report,speak,bus
         <div key={chat.id} className={'chat-row '+(chat.id===id?'selected':'')}>
           {editing===chat.id?<form onSubmit={e=>{e.preventDefault();void change(chat)}}><input aria-label="Gesprächstitel" value={title} maxLength={150} required onChange={e=>setTitle(e.target.value)}/><button>Speichern</button><button type="button" onClick={()=>setEditing(undefined)}>Abbrechen</button></form>:
           <><button className="chat-name" disabled={busy} onClick={()=>open(chat.id)}>{chat.title}</button>
-          {!localMode&&<><button aria-label="Umbenennen" className="icon-button" disabled={busy} onClick={()=>{setEditing(chat.id);setTitle(chat.title)}}><Pencil size={14}/></button>
+          <button className="icon-button" aria-label="Gesprächsoptionen" onClick={()=>setMenu(menu===chat.id?undefined:chat.id)}><Ellipsis size={18}/></button>{menu===chat.id&&<><button aria-label="Umbenennen" className="icon-button" disabled={busy} onClick={()=>{setEditing(chat.id);setTitle(chat.title)}}><Pencil size={14}/></button>
           <button aria-label="Löschen" className="icon-button" disabled={busy} onClick={()=>void change(chat,true)}><Trash2 size={14}/></button></>}</>}
         </div>)}
       {!search.trim()&&!chats.length&&<p className="muted">Noch keine gespeicherten Gespräche.</p>}
       {search.trim()&&results?.length===0&&<p className="muted">Keine passenden Gespräche.</p>}
     </div>
     </>}
-    {!!messages.length&&<section className="transcript" aria-label="Nachrichten im aktuellen Gespräch">{messages.map((m,i)=><article key={m.id||i}>
+    {!localMode&&!!messages.length&&<section className="transcript" aria-label="Nachrichten im aktuellen Gespräch">{messages.map((m,i)=><article key={m.id||i}>
       <header>{m.role==='assistant'?'CORE':'Du'}<span>
       {m.role==='assistant'&&<button className="icon-button" aria-label="Vorlesen" disabled={busy} onClick={()=>speak(m.content)}><AudioLines size={14}/></button>}
       <button className="icon-button" aria-label="Nachricht kopieren" onClick={()=>void navigator.clipboard.writeText(m.content).then(()=>setCopied(i)).catch(report)}>{copied===i?'Kopiert':<Copy size={14}/>}</button></span></header>
@@ -73,16 +75,16 @@ export function History({chats,id,messages,newChat,open,refresh,report,speak,bus
     </article>)}</section>}
   </>
 }
-export function Settings({profile,config,save}:{profile:Profile;config?:Config;save:(next:Profile)=>Promise<void>}) {
+export function Settings({profile,config,save,localMode=false}:{profile:Profile;config?:Config;save:(next:Profile)=>Promise<void>;localMode?:boolean}) {
   const [draft,setDraft]=useState(profile)
   useEffect(()=>setDraft(profile),[profile])
   return <form className="fields" onSubmit={e=>{e.preventDefault();void save(draft)}}>
     <label>Antwortsprache<select value={draft.language} onChange={e=>setDraft({...draft,language:e.target.value})}>
       <option value="auto">Automatisch</option><option value="de">Deutsch</option><option value="en">English</option>
     </select></label>
-    <label>Stimme<select value={draft.voice} onChange={e=>setDraft({...draft,voice:e.target.value})}>
+    {!localMode&&<label>Stimme<select value={draft.voice} onChange={e=>setDraft({...draft,voice:e.target.value})}>
       <option value="">Standardstimme</option>{config?.voices.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
-    </select></label>
+    </select></label>}
     <label>Lautstärke · {Math.round(draft.volume*100)} %<input type="range" min={0} max={1} step={.01} value={draft.volume} onChange={e=>setDraft({...draft,volume:Number(e.target.value)})}/></label>
     <label className="check"><input type="checkbox" checked={draft.speech} onChange={e=>setDraft({...draft,speech:e.target.checked})}/> Antworten automatisch vorlesen</label>
     {!config?.speech&&<p className="muted">Sprachausgabe erfordert eine Fish Audio-Konfiguration.</p>}
