@@ -476,6 +476,15 @@ function Assistant(){
       return
     }
     const command=clean.toLowerCase().replace(/^hey\s+(?:core|kor)[,\s]+/,'').replace(/^(?:bitte\s+|kannst du\s+(?:bitte\s+)?)/,'').replace(/\s+bitte(?=[.!?]*$)/,'').replace(/[.!?]+$/,'').trim()
+    const desktopIcon=clean.match(/^(?:hey core[, ]+)?(?:bitte )?(?:öffne|starte|doppelklicke) (?:das )?(?:desktop-symbol |desktop symbol )?(.+?) (?:auf dem desktop|mit der maus)[.!?]?$/i)||clean.match(/^(?:öffne|starte) (?:das )?desktop[- ]symbol (.+?)[.!?]?$/i)
+    if(desktopIcon&&local?.control){
+      const ticket=existingTicket??++sequence.current
+      engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setInput('');setNotice('')
+      try{const answer=await local.control({kind:'desktop-icon',name:desktopIcon[1].trim()});if(ticket!==sequence.current)return;setMessages(previous=>[...previous,{role:'user',content:clean},{role:'assistant',content:answer}]);if(forceSpeech||handsFree||profile.speech)await speak(answer,ticket)}
+      catch(error){if(ticket===sequence.current)report(error)}
+      finally{if(ticket===sequence.current){if(handsFree){followupUntil.current=Date.now()+30000;setAwaitingCommand(true)}setPhase('STANDBY')}}
+      return
+    }
     const inspectUI=/^(?:zeige|erkenne|analysiere) (?:die )?bedienelemente(?: des fensters)?$/.test(command)
     const invokeUI=clean.match(/^(?:betätige|klicke auf) (?:die schaltfläche )?["„]?(.{1,200}?)["“]?[.!?]?$/i)
     if(inspectUI||invokeUI){
