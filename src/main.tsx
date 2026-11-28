@@ -475,7 +475,7 @@ function Assistant(){
       finally{if(abort.current===controller)abort.current=null;if(ticket===sequence.current){if(handsFree){followupUntil.current=Date.now()+30000;setAwaitingCommand(true)}setPhase('STANDBY')}}
       return
     }
-    const command=clean.toLowerCase().replace(/[.!?]$/,'')
+    const command=clean.toLowerCase().replace(/^hey\s+(?:core|kor)[,\s]+/,'').replace(/^(?:bitte\s+|kannst du\s+(?:bitte\s+)?)/,'').replace(/\s+bitte(?=[.!?]*$)/,'').replace(/[.!?]+$/,'').trim()
     const inspectUI=/^(?:zeige|erkenne|analysiere) (?:die )?bedienelemente(?: des fensters)?$/.test(command)
     const invokeUI=clean.match(/^(?:betätige|klicke auf) (?:die schaltfläche )?["„]?(.{1,200}?)["“]?[.!?]?$/i)
     if(inspectUI||invokeUI){
@@ -517,7 +517,7 @@ function Assistant(){
     const program=command.match(/^(?:öffne|starte) (?:den )?(editor|notepad|rechner|taschenrechner|explorer)$/)
     const keys:Record<string,string>={enter:'enter',eingabe:'enter',escape:'escape',esc:'escape',tab:'tab','pfeil hoch':'up','pfeil runter':'down','pfeil links':'left','pfeil rechts':'right','bild hoch':'pageup','bild runter':'pagedown'}
     const apps:Record<string,string>={editor:'notepad',notepad:'notepad',rechner:'calculator',taschenrechner:'calculator',explorer:'explorer'}
-    const mouseButton=command.match(/^(?:mache (?:einen )?)?(rechtsklick|linksklick|doppelklick)$/)
+    const mouseButton=command.match(/^(?:mach(?:e)? (?:einen )?|führe (?:einen )?)?(rechtsklick|linksklick|doppelklick)(?: aus| machen| ausführen)?$/) || (/^(?:klicke?|mit (?:der|meiner) maus klicken|klicke? mit (?:der|meiner) maus|(?:die|meine) maus klicken)$/.test(command)?['','linksklick']:null)
     const wheel=command.match(/^scrolle (?:nach )?(oben|unten)(?: (\d+)(?: schritte)?)?$/)
     const shortcut=command.match(/^drücke (?:strg|ctrl|steuerung)\s*(?:\+| und | )\s*([cvaszyf])$/)
     const shortcutKeys:Record<string,string>={c:'copy',v:'paste',a:'selectall',s:'save',z:'undo',y:'redo',f:'find'}
@@ -534,6 +534,10 @@ function Assistant(){
       }catch(error){if(ticket===sequence.current)report(error)}
       finally{if(ticket===sequence.current){if(handsFree){followupUntil.current=Date.now()+30000;setAwaitingCommand(true)}setPhase('STANDBY')}}
       return
+    }
+    if(local?.control&&/\b(?:maus|tastatur|rechtsklick|linksklick|doppelklick)\b/i.test(command)&&/\b(?:steuer\w*|klick\w*|zugriff|kannst|beweg\w*)\b/i.test(clean)){
+      const answer='CORE kann lokale Maus- und Tastaturaktionen nach deiner Bestätigung ausführen. Sage zum Beispiel Rechtsklick, Linksklick, Doppelklick oder Bewege die Maus zu 500 300. Für andere Mausaktionen brauche ich noch einen konkreten Befehl.';
+      setMessages(previous=>[...previous,{role:'user',content:clean},{role:'assistant',content:answer}]);setInput('');setPhase('STANDBY');if(forceSpeech||handsFree||profile.speech)await speak(answer,existingTicket??++sequence.current);return
     }
     const visionRequest=/\b(?:bildschirm|screenshot|core vision|fehlermeldung|geöffnete[sn]? programm)\b/i.test(clean)||/^(?:was siehst du|was muss ich hier anklicken)[.!?]?$/i.test(clean)
     if(visionRequest&&(/\b(?:siehst|sieh|analysiere|erkläre|zeige|prüfe|anklicken|schau|mach|erstelle|lies|steht|vision|screenshot)\b/i.test(clean))){
