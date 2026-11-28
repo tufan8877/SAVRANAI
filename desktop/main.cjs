@@ -261,6 +261,7 @@ else{
  const apps={notepad:'notepad.exe',calculator:'calc.exe',explorer:'explorer.exe'};
  if(!action||typeof action!=='object')throw new Error('Ungültige Aktion');
  const kind=action.kind;
+ if(kind==='status')return 'CORE Control: Windows-Verbindung aktiv.';
  if(kind==='desktop-icon'){
  const name=typeof action.name==='string'?action.name.trim():'';
  if(!name||name.length>150)throw Error('Ungültiger Symbolname');
