@@ -92,7 +92,7 @@ if(!app.requestSingleInstanceLock())app.quit();
 else{
  app.on('second-instance',show);
  app.on('before-quit',()=>{quitting=true});
- app.whenReady().then(()=>{
+ app.whenReady().then(async()=>{
  diagnostic('APP_READY');
  const ses=session.defaultSession;
  ses.protocol.handle('https',localUI);
@@ -444,8 +444,7 @@ else{
  return action.kind==='read'?JSON.parse(result.stdout):{body:'Antwortentwurf in Outlook geöffnet. Bitte Empfänger und Inhalt prüfen und selbst senden.'};
  }finally{localBusy=false}
  });
- await ses.clearCache();
- await ses.clearStorageData({origin:url,storages:['serviceworkers','cachestorage']});
+ try{await ses.clearCache();await ses.clearStorageData({origin:url,storages:['serviceworkers','cachestorage']});}catch{diagnostic('CACHE_CLEAR_FAILED')}
  win.loadURL(url+'/?app=1&build='+encodeURIComponent(app.getVersion())+'&fresh='+Date.now());
  win.webContents.on('did-finish-load',()=>win.setTitle('INTEL AI CORE | Control Diagnose '+app.getVersion()));
  }).catch(error=>{console.error('CORE startup failed',error);app.quit()});
