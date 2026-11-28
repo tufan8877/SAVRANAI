@@ -261,6 +261,22 @@ else{
  const apps={notepad:'notepad.exe',calculator:'calc.exe',explorer:'explorer.exe'};
  if(!action||typeof action!=='object')throw new Error('Ungültige Aktion');
  const kind=action.kind;
+ if(kind==='desktop-icon'){
+ const name=typeof action.name==='string'?action.name.trim():'';
+ if(!name||name.length>150)throw Error('Ungültiger Symbolname');
+ localBusy=true;
+ try{
+ const consent=await dialog.showMessageBox(win,{type:'warning',title:'CORE Control',message:'Desktop-Symbol öffnen: '+name+'?',detail:'CORE zeigt den Desktop und sucht ein eindeutig passendes Symbol. Der Mauszeiger bewegt sich sichtbar zum Symbol. Bei keinem eindeutigen Treffer wird nicht geklickt.',buttons:['Abbrechen','Ausführen'],defaultId:0,cancelId:0});
+ if(consent.response!==1)return 'Aktion abgebrochen.';
+ win.hide();
+ try{
+ const script="$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class CoreDesk { [DllImport(\"user32.dll\")] public static extern void mouse_event(uint f,uint x,uint y,int d,UIntPtr e); [DllImport(\"user32.dll\")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p); }' -ReferencedAssemblies System.Drawing; ";
+ const body="$name=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"+Buffer.from(name,'utf8').toString('base64')+"')); $shell=New-Object -ComObject Shell.Application; $shell.MinimizeAll(); Start-Sleep -Milliseconds 900; $root=[System.Windows.Automation.AutomationElement]::RootElement; $walker=[System.Windows.Automation.TreeWalker]::ControlViewWalker; $queue=New-Object 'System.Collections.Generic.Queue[System.Windows.Automation.AutomationElement]'; $queue.Enqueue($root); $matches=@(); $n=0; while($queue.Count -gt 0 -and $n -lt 1800){$e=$queue.Dequeue(); $n++; try{if($e.Current.ClassName -eq 'SysListView32' -and $e.Current.AutomationId -eq '1' -and -not $e.Current.IsOffscreen){$parent=$walker.GetParent($e); if($parent.Current.ClassName -eq 'SHELLDLL_DefView'){ $child=$walker.GetFirstChild($e); while($null -ne $child){if($child.Current.Name -eq $name -and -not $child.Current.IsOffscreen -and $child.Current.IsEnabled){$matches+= $child}; $child=$walker.GetNextSibling($child)}}}; $child=$walker.GetFirstChild($e); while($null -ne $child -and $queue.Count -lt 1800){$queue.Enqueue($child); $child=$walker.GetNextSibling($child)}}catch{}}; if($matches.Count -ne 1){throw 'Kein eindeutiges sichtbares Desktop-Symbol gefunden. Bitte exakten Namen verwenden.'}; $target=$matches[0]; $p=$target.GetClickablePoint(); $x=[int]$p.X; $y=[int]$p.Y; $from=[System.Windows.Forms.Cursor]::Position; for($i=1;$i -le 24;$i++){[System.Windows.Forms.Cursor]::Position=New-Object System.Drawing.Point([int]($from.X+($x-$from.X)*$i/24),[int]($from.Y+($y-$from.Y)*$i/24)); Start-Sleep -Milliseconds 18}; $hit=[System.Windows.Automation.AutomationElement]::FromPoint($p); if(-not [System.Windows.Automation.Automation]::Compare($target,$hit)){throw 'Zielpunkt nicht mehr eindeutig; kein Klick'}; [CoreDesk]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [CoreDesk]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [CoreDesk]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [CoreDesk]::mouse_event(4,0,0,0,[UIntPtr]::Zero);";
+ await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',script+body],{timeout:25000,windowsHide:true});
+ return 'Desktop-Symbol doppelt angeklickt. Programmstart bitte prüfen.';
+ }finally{if(!win.isDestroyed())win.showInactive()}
+ }finally{localBusy=false}
+ }
  if(['mouse-button','scroll','shortcut'].includes(kind)){
  const shortcuts={copy:'^c',paste:'^v',selectall:'^a',undo:'^z',redo:'^y',save:'^s',find:'^f',backspace:'{BACKSPACE}'};
  if(kind==='shortcut'&&!Object.hasOwn(shortcuts,action.key))throw Error('Tastenkombination nicht erlaubt');
