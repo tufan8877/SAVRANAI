@@ -306,6 +306,11 @@ function Assistant(){
     const clean=text.trim()
     if(!clean)return
     const local=(window as unknown as {coreDesktop?:{local:(action:string)=>Promise<string>;vision?:()=>Promise<string|null>;control?:(action:Record<string,string|number>)=>Promise<string>;files?:(action:Record<string,string>)=>Promise<{text:string;name?:string}|null>;mail?:(action:Record<string,string>)=>Promise<{body:string;subject?:string;sender?:string}|null>}}).coreDesktop
+    if(/^control\s*test[.!?]?$/i.test(clean)){
+      let answer='CORE Control: Desktop-Schnittstelle fehlt. Bitte Windows-App prüfen.'
+      if(local?.control){try{answer=await local.control({kind:'status'})}catch(error){answer='CORE Control: '+String(error)}}
+      setMessages(previous=>[...previous,{role:'user',content:clean},{role:'assistant',content:answer}]);setInput('');setPhase('STANDBY');return
+    }
     if(/^agent\s*:/i.test(clean)){
       if(!local?.control||!local.files){setNotice('CORE Agent benötigt die Windows-Desktopversion.');return}
       if(!permitted('chat'))return
