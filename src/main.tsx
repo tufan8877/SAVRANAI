@@ -517,7 +517,11 @@ function Assistant(){
     const program=command.match(/^(?:öffne|starte) (?:den )?(editor|notepad|rechner|taschenrechner|explorer)$/)
     const keys:Record<string,string>={enter:'enter',eingabe:'enter',escape:'escape',esc:'escape',tab:'tab','pfeil hoch':'up','pfeil runter':'down','pfeil links':'left','pfeil rechts':'right','bild hoch':'pageup','bild runter':'pagedown'}
     const apps:Record<string,string>={editor:'notepad',notepad:'notepad',rechner:'calculator',taschenrechner:'calculator',explorer:'explorer'}
-    const action:Record<string,string|number>|null=coordinates?{kind:coordinates[1]==='klicke'?'click':'move',x:Number(coordinates[2]),y:Number(coordinates[3])}:key?{kind:'key',key:keys[key[1]]}:program?{kind:'app',app:apps[program[1]]}:null
+    const mouseButton=command.match(/^(?:mache (?:einen )?)?(rechtsklick|linksklick|doppelklick)$/)
+    const wheel=command.match(/^scrolle (?:nach )?(oben|unten)(?: (\d+)(?: schritte)?)?$/)
+    const shortcut=command.match(/^drücke (?:strg|ctrl|steuerung)\s*(?:\+| und | )\s*([cvaszyf])$/)
+    const shortcutKeys:Record<string,string>={c:'copy',v:'paste',a:'selectall',s:'save',z:'undo',y:'redo',f:'find'}
+    const action:Record<string,string|number>|null=mouseButton?{kind:'mouse-button',button:mouseButton[1]==='rechtsklick'?'right':mouseButton[1]==='doppelklick'?'double':'left'}:wheel?{kind:'scroll',amount:(wheel[1]==='oben'?1:-1)*Math.min(10,Math.max(1,Number(wheel[2]||3)))}:shortcut?{kind:'shortcut',key:shortcutKeys[shortcut[1]]}:coordinates?{kind:coordinates[1]==='klicke'?'click':'move',x:Number(coordinates[2]),y:Number(coordinates[3])}:key?{kind:'key',key:keys[key[1]]}:program?{kind:'app',app:apps[program[1]]}:null
     if(action){
       if(!local?.control){setNotice('CORE Control benötigt die aktuelle Windows-Desktopversion.');setPhase('STANDBY');return}
       const ticket=existingTicket??++sequence.current
