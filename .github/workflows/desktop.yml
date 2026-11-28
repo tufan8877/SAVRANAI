@@ -3,6 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [byok-v2.2]
+concurrency:
+  group: core-byok-release
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
