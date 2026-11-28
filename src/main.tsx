@@ -476,7 +476,7 @@ function Assistant(){
       return
     }
     const command=clean.toLowerCase().replace(/^hey\s+(?:core|kor)[,\s]+/,'').replace(/^(?:bitte\s+|kannst du\s+(?:bitte\s+)?)/,'').replace(/\s+bitte(?=[.!?]*$)/,'').replace(/[.!?]+$/,'').trim()
-    const desktopIcon=clean.match(/^(?:hey core[, ]+)?(?:bitte )?(?:öffne|starte|doppelklicke) (?:das )?(?:desktop-symbol |desktop symbol )?(.+?) (?:auf dem desktop|mit der maus)[.!?]?$/i)||clean.match(/^(?:öffne|starte) (?:das )?desktop[- ]symbol (.+?)[.!?]?$/i)
+    const desktopIcon=clean.match(/^(?:hey core[, ]+)?(?:bitte )?(?:öffne|starte|doppelklicke) (?:das )?(?:desktop-symbol |desktop symbol )?(.+?) (?:auf dem desktop|mit der maus)[.!?]?$/i)||clean.match(/^(?:öffne|starte) (?:das )?desktop[- ]symbol (.+?)[.!?]?$/i)||clean.match(/^(?:(?:öffne|starte)\s+)?(?:auf (?:dem )?desktop|desktop[- ]symbol)\s+(.+?)[.!?]?$/i)
     if(desktopIcon&&local?.control){
       const ticket=existingTicket??++sequence.current
       engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setInput('');setNotice('')
