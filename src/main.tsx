@@ -531,7 +531,7 @@ function Assistant(){
     const program=command.match(/^(?:öffne|starte) (?:den )?(editor|notepad|rechner|taschenrechner|explorer)$/)
     const keys:Record<string,string>={enter:'enter',eingabe:'enter',escape:'escape',esc:'escape',tab:'tab','pfeil hoch':'up','pfeil runter':'down','pfeil links':'left','pfeil rechts':'right','bild hoch':'pageup','bild runter':'pagedown'}
     const apps:Record<string,string>={editor:'notepad',notepad:'notepad',rechner:'calculator',taschenrechner:'calculator',explorer:'explorer'}
-    const mouseButton=command.match(/^(?:mach(?:e)? (?:einen )?|führe (?:einen )?)?(rechtsklick|linksklick|doppelklick)(?: aus| machen| ausführen)?$/) || (/^(?:klicke?|mit (?:der|meiner) maus klicken|klicke? mit (?:der|meiner) maus|(?:die|meine) maus klicken)$/.test(command)?['','linksklick']:null)
+    const mouseButton=command.match(/^(?:(?:mach(?:e)? |führe |bitte |führ |mache bitte )?(?:einen |ein |den )?)(rechtsklick|linksklick|doppelklick)(?: aus| machen| ausführen)?$/) || (/^(?:klicke?|mit (?:der|meiner) maus klicken|klicke? mit (?:der|meiner) maus|(?:die|meine) maus klicken)$/.test(command)?['','linksklick']:null)
     const wheel=command.match(/^scrolle (?:nach )?(oben|unten)(?: (\d+)(?: schritte)?)?$/)
     const shortcut=command.match(/^drücke (?:strg|ctrl|steuerung)\s*(?:\+| und | )\s*([cvaszyf])$/)
     const shortcutKeys:Record<string,string>={c:'copy',v:'paste',a:'selectall',s:'save',z:'undo',y:'redo',f:'find'}
