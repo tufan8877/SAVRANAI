@@ -16,7 +16,13 @@ async function localAPI(request,u){
  try{
  const keys=JSON.parse(await fs.readFile(path.join(app.getPath('userData'),'provider-keys.json'),'utf8').catch(e=>{if(e.code==='ENOENT')return '{}';throw e}));
  const key=name=>keys[name]&&safeStorage.isEncryptionAvailable()?safeStorage.decryptString(Buffer.from(keys[name],'base64')):'';
- if(u.pathname==='/api/config')return json({guest:true,auth:false,chat:!!keys.groq,speech:true,accountDeletion:false,model:'openai/gpt-oss-120b',voices:[],integrations:[]});
+ // Temporary development mode: use existing server credentials only when no personal Groq key is configured.
+ if(!keys.groq&&request.method==='POST'&&['/api/chat','/api/transcribe'].includes(u.pathname)){
+ const headers=new Headers();const type=request.headers.get('content-type');if(type)headers.set('content-type',type);
+ const body=await request.arrayBuffer();if(body.byteLength>12*1024*1024)return fail('Anfrage zu groß',413);
+ return net.fetch('https://savranai.onrender.com'+u.pathname+u.search,{method:'POST',headers,body,redirect:'error',bypassCustomProtocolHandlers:true,signal:AbortSignal.timeout(90000)});
+ }
+ if(u.pathname==='/api/config')return json({guest:true,auth:false,chat:true,speech:true,accountDeletion:false,model:'openai/gpt-oss-120b',voices:[],integrations:[]});
  if(request.method!=='POST')return fail('Lokale Schnittstelle nicht verfügbar',404);
 
  if(u.pathname==='/api/transcribe'){
