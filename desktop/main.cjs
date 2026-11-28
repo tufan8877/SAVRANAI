@@ -16,7 +16,7 @@ async function localAPI(request,u){
  try{
  const keys=JSON.parse(await fs.readFile(path.join(app.getPath('userData'),'provider-keys.json'),'utf8').catch(e=>{if(e.code==='ENOENT')return '{}';throw e}));
  const key=name=>keys[name]&&safeStorage.isEncryptionAvailable()?safeStorage.decryptString(Buffer.from(keys[name],'base64')):'';
- if(u.pathname==='/api/config')return json({guest:true,auth:false,chat:!!keys.groq,speech:!!keys.elevenlabs,accountDeletion:false,model:'openai/gpt-oss-120b',voices:[{id:'pNInz6obpgDQGcFmaJgB',name:'CORE'}],integrations:[]});
+ if(u.pathname==='/api/config')return json({guest:true,auth:false,chat:!!keys.groq,speech:true,accountDeletion:false,model:'openai/gpt-oss-120b',voices:[],integrations:[]});
  if(request.method!=='POST')return fail('Lokale Schnittstelle nicht verfügbar',404);
 
  if(u.pathname==='/api/transcribe'){
@@ -27,14 +27,6 @@ async function localAPI(request,u){
  const response=await net.fetch('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',bypassCustomProtocolHandlers:true,redirect:'error',signal:AbortSignal.timeout(45000),headers:{Authorization:'Bearer '+token},body:form});
  if(!response.ok)return fail('Spracherkennung: Groq HTTP '+response.status,502);
  const data=await response.json();return json({text:typeof data.text==='string'?data.text:''});
- }
- if(u.pathname==='/api/speech'){
- const token=key('elevenlabs');if(!token)return fail('ElevenLabs API-Schlüssel fehlt.');
- const body=await request.json();if(typeof body.text!=='string'||!body.text.trim()||body.text.length>4000)return fail('Ungültiger Sprachtext');
- const voice=typeof body.voice==='string'&&/^[a-zA-Z0-9]{10,40}$/.test(body.voice)?body.voice:'pNInz6obpgDQGcFmaJgB';
- const response=await net.fetch('https://api.elevenlabs.io/v1/text-to-speech/'+encodeURIComponent(voice)+'/stream?output_format=pcm_24000',{method:'POST',bypassCustomProtocolHandlers:true,redirect:'error',signal:AbortSignal.timeout(45000),headers:{'xi-api-key':token,'Content-Type':'application/json'},body:JSON.stringify({text:body.text,model_id:'eleven_multilingual_v2',voice_settings:{stability:0.42,similarity_boost:0.75}})});
- if(!response.ok)return fail('Sprachausgabe: ElevenLabs HTTP '+response.status,502);
- return new Response(response.body,{headers:{'Content-Type':'application/octet-stream'}});
  }
  if(u.pathname==='/api/chat'){
  const token=key('groq');if(!token)return fail('Bitte zuerst einen Groq API-Schlüssel hinterlegen.');
@@ -120,8 +112,24 @@ else{
  app.on('before-quit',stopVoice);
  win.webContents.on('did-start-navigation',(_e,_u,_inPlace,isMainFrame)=>{if(isMainFrame)stopVoice()});
 
+ let speechProcess;
+ const stopSpeech=()=>{if(speechProcess){speechProcess.kill();speechProcess=undefined}};
+ app.on('before-quit',stopSpeech);
+ ipcMain.handle('core:windows-speech',async(event,action)=>{
+ if(event.sender!==win.webContents||event.senderFrame?.parent!==null||!trusted(event.senderFrame.url))throw Error('Nicht autorisiert');
+ if(action?.kind==='stop'){stopSpeech();return;}
+ if(action?.kind==='voices'){
+ const result=await run('powershell.exe',['-NoProfile','-NonInteractive','-Command',"Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; @($s.GetInstalledVoices() | Where-Object Enabled | ForEach-Object { @{name=$_.VoiceInfo.Name;language=$_.VoiceInfo.Culture.Name} }) | ConvertTo-Json -Compress"],{timeout:10000,windowsHide:true});
+ const data=JSON.parse(result.stdout||'[]');return Array.isArray(data)?data:[data];
+ }
+ if(action?.kind!=='speak'||typeof action.text!=='string'||!action.text.trim()||action.text.length>12000)throw Error('Ungültiger Sprachtext');
+ stopSpeech();
+ const script="Add-Type -AssemblyName System.Speech; $j=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine())) | ConvertFrom-Json; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; if($j.voice){$s.SelectVoice([string]$j.voice)}else{$v=$s.GetInstalledVoices() | Where-Object {$_.Enabled -and $_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq $j.language} | Select-Object -First 1; if($v){$s.SelectVoice($v.VoiceInfo.Name)}else{throw 'Keine passende Windows-Stimme installiert'}}; $s.Rate=[int]$j.rate; $s.Volume=[int]$j.volume; $s.Speak([string]$j.text)";
+ const payload=Buffer.from(JSON.stringify({text:action.text,voice:typeof action.voice==='string'?action.voice.slice(0,200):'',language:action.language==='en'?'en':'de',rate:Math.max(-5,Math.min(5,Math.round(Number(action.rate)||0))),volume:Math.max(0,Math.min(100,Math.round(Number(action.volume)||0)))}),'utf8').toString('base64');
+ await new Promise((resolve,reject)=>{const child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,stdio:['pipe','ignore','ignore']});speechProcess=child;const timer=setTimeout(()=>child.kill(),120000);child.stdin.on('error',()=>{});child.on('error',e=>{clearTimeout(timer);if(speechProcess===child)speechProcess=undefined;reject(e)});child.on('close',code=>{clearTimeout(timer);const cancelled=speechProcess!==child;if(!cancelled)speechProcess=undefined;if(code===0||cancelled)resolve();else reject(Error('Windows-Sprachausgabe fehlgeschlagen'))});child.stdin.end(payload+'\n')});
+ });
  const keyFile=()=>path.join(app.getPath('userData'),'provider-keys.json');
- const allowedProviders=new Set(['groq','gemini','elevenlabs','tavily']);
+ const allowedProviders=new Set(['groq','gemini','tavily']);
  let keyQueue=Promise.resolve();
  async function readKeys(){
    try{const data=JSON.parse(await fs.readFile(keyFile(),'utf8'));if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Ungültiger Schlüsselspeicher');return data}
@@ -138,8 +146,8 @@ else{
        if(action.kind==='test'){
          const encrypted=keys[action.provider];if(!encrypted)throw Error('Kein Schlüssel gespeichert');
          const token=safeStorage.decryptString(Buffer.from(encrypted,'base64'));
-         const endpoints={groq:'https://api.groq.com/openai/v1/models',gemini:'https://generativelanguage.googleapis.com/v1beta/models',elevenlabs:'https://api.elevenlabs.io/v1/voices',tavily:'https://api.tavily.com/search'};
-         const headers=action.provider==='gemini'?{'x-goog-api-key':token}:action.provider==='elevenlabs'?{'xi-api-key':token}:{Authorization:'Bearer '+token};
+         const endpoints={groq:'https://api.groq.com/openai/v1/models',gemini:'https://generativelanguage.googleapis.com/v1beta/models',tavily:'https://api.tavily.com/search'};
+         const headers=action.provider==='gemini'?{'x-goog-api-key':token}:{Authorization:'Bearer '+token};
          const search=action.provider==='tavily';
          const response=await net.fetch(endpoints[action.provider],{method:search?'POST':'GET',headers:{...headers,...(search?{'Content-Type':'application/json'}:{})},...(search?{body:JSON.stringify({query:'CORE connection test',max_results:1,search_depth:'basic'})}:{}),redirect:'error',bypassCustomProtocolHandlers:true,signal:AbortSignal.timeout(15000)});
          await response.body?.cancel().catch(()=>{});
