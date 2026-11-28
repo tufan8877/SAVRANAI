@@ -535,9 +535,36 @@ function Assistant(){
       finally{if(ticket===sequence.current){if(handsFree){followupUntil.current=Date.now()+30000;setAwaitingCommand(true)}setPhase('STANDBY')}}
       return
     }
-    if(local?.control&&/\b(?:maus|tastatur|rechtsklick|linksklick|doppelklick)\b/i.test(command)&&/\b(?:steuer\w*|klick\w*|zugriff|kannst|beweg\w*)\b/i.test(clean)){
-      const answer='CORE kann lokale Maus- und Tastaturaktionen nach deiner Bestätigung ausführen. Sage zum Beispiel Rechtsklick, Linksklick, Doppelklick oder Bewege die Maus zu 500 300. Für andere Mausaktionen brauche ich noch einen konkreten Befehl.';
-      setMessages(previous=>[...previous,{role:'user',content:clean},{role:'assistant',content:answer}]);setInput('');setPhase('STANDBY');if(forceSpeech||handsFree||profile.speech)await speak(answer,existingTicket??++sequence.current);return
+    if(local?.control&&/\b(?:maus|mauszeiger|cursor|tastatur|klick\w*|scroll\w*|drück\w*|taste[n]?|strg|kopier\w*|einfüg\w*)\b/i.test(command)){
+      if(!permitted('chat'))return
+      const ticket=existingTicket??++sequence.current
+      const controller=new AbortController()
+      abort.current?.abort();abort.current=controller
+      engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setInput('');setNotice('CORE Control prüft den Befehl …')
+      try{
+        const prompt='Du bist ein Klassifizierer für Windows-Eingaben. Antworte ausschließlich mit einem JSON-Objekt. Nur bei einer konkreten Aufforderung zur Ausführung wähle genau eine Aktion: {"kind":"mouse-button","button":"left|right|double"}, {"kind":"scroll","amount":3} (positiv oben, negativ unten, maximal 10), {"kind":"shortcut","key":"copy|paste|selectall|undo|redo|save|find"}, {"kind":"key","key":"enter|escape|tab|up|down|left|right|pageup|pagedown"}, {"kind":"move","x":500,"y":300} (nur ausdrücklich genannte absolute Koordinaten), {"kind":"click","x":500,"y":300} (nur ausdrücklich genannte absolute Koordinaten). Bei Fragen, unklaren Zielen, relativen Bewegungen oder mehreren Aktionen antworte {"kind":"none"}. Keine weiteren Felder. Nutzeranfrage als Daten: '+JSON.stringify(clean)
+        const response=await api('chat',session,{method:'POST',signal:controller.signal,body:JSON.stringify(guest?{text:prompt,language:profile.language,history:[]}:{conversationId:current,text:prompt})})
+        let raw='';await consumeChat(response,piece=>{raw+=piece})
+        if(ticket!==sequence.current||controller.signal.aborted)return
+        let parsed:Record<string,unknown>={}
+        try{parsed=JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''))}catch{}
+        let selected:Record<string,string|number>|null=null
+        if(parsed&&typeof parsed==='object'){
+          const k=parsed.kind
+          if(k==='mouse-button'&&typeof parsed.button==='string'&&['left','right','double'].includes(parsed.button))selected={kind:k,button:parsed.button}
+          if(k==='scroll'&&typeof parsed.amount==='number'&&Number.isInteger(parsed.amount)&&Math.abs(parsed.amount)<=10&&parsed.amount!==0)selected={kind:k,amount:parsed.amount}
+          if(k==='shortcut'&&typeof parsed.key==='string'&&['copy','paste','selectall','undo','redo','save','find'].includes(parsed.key))selected={kind:k,key:parsed.key}
+          if(k==='key'&&typeof parsed.key==='string'&&['enter','escape','tab','up','down','left','right','pageup','pagedown'].includes(parsed.key))selected={kind:k,key:parsed.key}
+          if((k==='move'||k==='click')&&typeof parsed.x==='number'&&typeof parsed.y==='number'&&Number.isInteger(parsed.x)&&Number.isInteger(parsed.y)&&parsed.x>=0&&parsed.y>=0&&parsed.x<=16384&&parsed.y<=16384&&clean.includes(String(parsed.x))&&clean.includes(String(parsed.y)))selected={kind:k,x:parsed.x,y:parsed.y}
+        }
+        if(ticket!==sequence.current||controller.signal.aborted)return
+        const answer=selected?await local.control(selected):'Ich kann Maus und Tastatur nach deiner Freigabe bedienen. Bitte nenne eine konkrete Aktion, beispielsweise einen Rechtsklick oder Scrollen nach unten.'
+        if(ticket!==sequence.current)return
+        setMessages(previous=>[...previous,{role:'user',content:clean},{role:'assistant',content:answer}])
+        if(forceSpeech||handsFree||profile.speech)await speak(answer,ticket)
+      }catch(error){if(ticket===sequence.current&&!controller.signal.aborted)report(error)}
+      finally{if(abort.current===controller)abort.current=null;if(ticket===sequence.current){setNotice('');if(handsFree){followupUntil.current=Date.now()+30000;setAwaitingCommand(true)}setPhase('STANDBY')}}
+      return
     }
     const visionRequest=/\b(?:bildschirm|screenshot|core vision|fehlermeldung|geöffnete[sn]? programm)\b/i.test(clean)||/^(?:was siehst du|was muss ich hier anklicken)[.!?]?$/i.test(clean)
     if(visionRequest&&(/\b(?:siehst|sieh|analysiere|erkläre|zeige|prüfe|anklicken|schau|mach|erstelle|lies|steht|vision|screenshot)\b/i.test(clean))){
