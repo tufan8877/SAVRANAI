@@ -1,6 +1,6 @@
 import {useEffect,useState,type FormEvent,type ReactNode} from 'react'
 import type {Session} from '@supabase/supabase-js'
-import {AudioLines,Copy,LogOut,Ellipsis,Pencil,Plus,Search,Trash2,X} from 'lucide-react'
+import {AudioLines,Copy,LogOut,Ellipsis,Pencil,Plus,Search,Trash2,X,Settings2,SquarePen,PanelLeftClose} from 'lucide-react'
 import {api,db,messageFor,type Chat,type Config,type Memory,type MemoryCategory,type Message,type Profile} from './data'
 
 export type Panel = 'history'|'settings'|'memory'|'integrations'|'profile'|null
@@ -11,7 +11,7 @@ export function SidePanel({title,close,children}:{title:string;close:()=>void;ch
     return ()=>window.removeEventListener('keydown',escape)
   },[close])
   return <aside className="drawer" aria-label={title}>
-    <div className="drawer-head"><h2>{title}</h2><button className="icon-button" aria-label="Schließen" onClick={close}><X size={19}/></button></div>
+    <div className="drawer-head"><h2>{title==='Gesprächsverlauf'?'INTEL AI CORE':title}</h2><button className="icon-button" aria-label="Schließen" onClick={close}>{title==='Gesprächsverlauf'?<PanelLeftClose size={19}/>:<X size={19}/>}</button></div>
     {children}
   </aside>
 }
@@ -54,7 +54,7 @@ export function History({chats,id,messages,newChat,open,refresh,report,speak,bus
   const visible=(search.trim()?(localMode?chats.filter(c=>c.title.toLowerCase().includes(search.toLowerCase())):(results||[])):chats).slice().sort((a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at));
   const group=(date:string)=>{const d=new Date(date);const now=new Date();const yesterday=new Date();yesterday.setDate(now.getDate()-1);return d.toDateString()===now.toDateString()?'Heute':d.toDateString()===yesterday.toDateString()?'Gestern':'Älter'};
   return <>
-    <button className="action-btn history-new" onClick={newChat} disabled={busy}><Plus size={16}/> Neues Gespräch</button>
+    <button className="action-btn history-new" onClick={newChat} disabled={busy}><SquarePen size={17}/> Neues Gespräch</button>
     {guest?<p className="muted">Das Gespräch ist nur in diesem Tab verfügbar.</p>:<>
     <label className="search-field"><Search size={16}/><input placeholder="Gespräche suchen" aria-label="Gespräche suchen" value={search} maxLength={150} onChange={e=>{setSearch(e.target.value);setResults(undefined)}}/></label>
     <div className="chat-list">
@@ -69,7 +69,7 @@ export function History({chats,id,messages,newChat,open,refresh,report,speak,bus
       {search.trim()&&visible.length===0&&<p className="muted">Keine passenden Gespräche.</p>}
     </div>
     </>}
-    {localMode&&openSettings&&<button className="history-settings" onClick={openSettings}>Einstellungen</button>}
+    {localMode&&openSettings&&<button className="history-settings" onClick={openSettings}><Settings2 size={17}/> Einstellungen</button>}
     {!localMode&&!!messages.length&&<section className="transcript" aria-label="Nachrichten im aktuellen Gespräch">{messages.map((m,i)=><article key={m.id||i}>
       <header>{m.role==='assistant'?'CORE':'Du'}<span>
       {m.role==='assistant'&&<button className="icon-button" aria-label="Vorlesen" disabled={busy} onClick={()=>speak(m.content)}><AudioLines size={14}/></button>}
