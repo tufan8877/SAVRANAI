@@ -17,6 +17,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+        env:
+          CORE_TEST_DIAGNOSTICS: 'true'
       - run: npm install --prefix desktop --no-audit --no-fund
       - run: node --check desktop/main.cjs
       - run: node --check desktop/preload.cjs
