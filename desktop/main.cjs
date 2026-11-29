@@ -43,6 +43,20 @@ else{
  const stopVoice=()=>{if(voiceProcess){voiceProcess.kill();voiceProcess=undefined}};
  app.on('before-quit',stopVoice);
  win.webContents.on('did-start-navigation',(_e,_u,_inPlace,isMainFrame)=>{if(isMainFrame)stopVoice()});
+ ipcMain.handle('core:history-load',async(event)=>{
+ if(event.sender!==win.webContents||event.senderFrame?.parent!==null||!trusted(event.senderFrame.url))throw new Error('Nicht autorisiert');
+ const fs=require('node:fs/promises'),p=require('node:path').join(app.getPath('userData'),'history.json');
+ try{return JSON.parse(await fs.readFile(p,'utf8'))}catch(e){if(e.code==='ENOENT')return {};throw e}
+ });
+ let historyQueue=Promise.resolve();
+ ipcMain.handle('core:history-save',async(event,value)=>{
+ if(event.sender!==win.webContents||event.senderFrame?.parent!==null||!trusted(event.senderFrame.url))throw new Error('Nicht autorisiert');
+ const data=JSON.stringify(value);
+ if(!data||data.length>20000000)throw new Error('Verlauf zu groß');
+ const fs=require('node:fs/promises'),p=require('node:path').join(app.getPath('userData'),'history.json');
+ const task=historyQueue.then(async()=>{await fs.writeFile(p+'.tmp',data,{mode:0o600});await fs.rename(p+'.tmp',p)});
+ historyQueue=task.catch(()=>{});await task;
+ });
  ipcMain.handle('core:settings-status',async(event)=>{
  if(event.sender!==win.webContents||event.senderFrame?.parent!==null||!trusted(event.senderFrame.url))throw new Error('Nicht autorisiert');
  const settings=await localSettings.load();
