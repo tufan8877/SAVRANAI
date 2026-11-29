@@ -61,7 +61,7 @@ app.use('/api',(req,res,next) => {
 app.use('/api',cors({origin:(origin,done)=>done(null,Boolean(origin && origins.has(origin))),methods:['GET','POST','DELETE'],allowedHeaders:['Authorization','Content-Type']}))
 app.use('/api',rateLimit({windowMs:60_000,limit:100,standardHeaders:'draft-8',legacyHeaders:false,handler:(_req,res)=>error(res,429,'rate_limit','Zu viele Anfragen. Bitte warte einen Moment.')}))
 app.get('/api/health',(_req,res)=>res.json({ok:true}))
-app.get('/api/config',(_req,res)=>res.json({guest,auth:!guest && authConfigured,chat:chatReady,speech:speechReady,accountDeletion:!guest && accountDeletion,model:aiModel,voices:speechReady?voices:[],integrations:integrationCatalog}))
+app.get('/api/config',(_req,res)=>res.json({guest,auth:!guest && authConfigured,chat:chatReady,speech:speechReady,accountDeletion:!guest && accountDeletion,model:aiModel,voices:speechReady?voices:[],integrations:integrationCatalog,assistantName:local?(process.env.CORE_ASSISTANT_NAME||'Core'):'Core',greeting:local?(process.env.CORE_GREETING||'Ja, ich höre zu.'):'Ja, ich höre zu.'}))
 app.use('/api',async (req,res,next) => {
   if (guest) return next()
   if (!url || !key) return error(res,503,'supabase_config','Supabase ist noch nicht konfiguriert.')
