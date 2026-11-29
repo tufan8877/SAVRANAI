@@ -15,8 +15,19 @@ import {integrationCatalog} from './integrations.js'
 
 export const app = express()
 const production = process.env.NODE_ENV === 'production'
-if (production) app.set('trust proxy',1)
+const local = process.env.CORE_LOCAL === 'true'
+if (production && !local) app.set('trust proxy',1)
 app.disable('x-powered-by')
+if (local) app.use((req,res,next)=>{
+  const host = req.headers.host || ''
+  if (!/^127\.0\.0\.1:\d+$/.test(host) || (req.headers.origin && req.headers.origin !== 'http://'+host) || req.headers['sec-fetch-site']==='cross-site') {
+    res.status(403).end(); return
+  }
+  if (req.path.startsWith('/api/') && req.headers['x-core-local-token'] !== process.env.CORE_LOCAL_TOKEN) {
+    res.status(403).end(); return
+  }
+  next()
+})
 const url = process.env.VITE_SUPABASE_URL
 const key = process.env.VITE_SUPABASE_ANON_KEY
 const guest = process.env.AUTH_ENABLED !== 'true'
@@ -37,12 +48,12 @@ app.use(helmet({
     upgradeInsecureRequests:production ? [] : null,
   }},
   referrerPolicy:{policy:'no-referrer'},
-  strictTransportSecurity:production,
+  strictTransportSecurity:production && !local,
 }))
 app.use('/api',(req,res,next) => {
   res.set('Cache-Control','no-store')
   if (req.headers.origin && !origins.has(req.headers.origin)) {
-    const hostOrigin = !production && req.headers.host ? 'http://'+req.headers.host : ''
+    const hostOrigin = (!production || local) && req.headers.host ? 'http://'+req.headers.host : ''
     if (req.headers.origin !== hostOrigin) return error(res,403,'origin','Diese Anfrage stammt von einer nicht erlaubten Website.')
   }
   next()
