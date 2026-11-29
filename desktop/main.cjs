@@ -62,6 +62,23 @@ else{
  const settings=await localSettings.load();
  return Object.fromEntries(['GEMINI_API_KEY','GROQ_API_KEY','ELEVENLABS_API_KEY','ELEVENLABS_VOICE_ID','TAVILY_API_KEY'].map(k=>[k,Boolean(settings[k])]));
  });
+ ipcMain.handle('core:settings-test',async(event,changes)=>{
+ if(event.sender!==win.webContents||event.senderFrame?.parent!==null||!trusted(event.senderFrame.url))throw new Error('Nicht autorisiert');
+ const saved=await localSettings.load();
+ const keys=['GEMINI_API_KEY','GROQ_API_KEY','ELEVENLABS_API_KEY','TAVILY_API_KEY'];
+ const values={...saved};
+ for(const k of keys)if(typeof changes?.[k]==='string'&&changes[k].length<=4096)values[k]=changes[k].trim();
+ const endpoints={
+ GEMINI_API_KEY:['https://generativelanguage.googleapis.com/v1beta/models',k=>({'x-goog-api-key':k})],
+ GROQ_API_KEY:['https://api.groq.com/openai/v1/models',k=>({Authorization:'Bearer '+k})],
+ ELEVENLABS_API_KEY:['https://api.elevenlabs.io/v1/voices',k=>({'xi-api-key':k})],
+ TAVILY_API_KEY:['https://api.tavily.com/usage',k=>({Authorization:'Bearer '+k})]
+ };
+ return Object.fromEntries(await Promise.all(keys.map(async k=>{
+ if(!values[k])return [k,'Nicht konfiguriert'];
+ try{const [endpoint,headers]=endpoints[k];const response=await fetch(endpoint,{headers:headers(values[k]),signal:AbortSignal.timeout(12000),redirect:'error'});await response.body?.cancel();return [k,response.ok?'Verbindung erfolgreich':response.status===401?'Authentifizierung fehlgeschlagen':response.status===403?'Zugriff verweigert':'Anbieter meldet HTTP '+response.status]}catch{return [k,'Verbindung nicht möglich']}
+ })));
+ });
  ipcMain.handle('core:settings-save',async(event,changes)=>{
  if(event.sender!==win.webContents||event.senderFrame?.parent!==null||!trusted(event.senderFrame.url))throw new Error('Nicht autorisiert');
  if(!changes||typeof changes!=='object'||Array.isArray(changes))throw new Error('Ungültige Einstellungen');
