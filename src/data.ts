@@ -8,7 +8,7 @@ export type MemoryCategory = 'personal'|'business'|'knowledge'|'task'
 export type Memory = {id:string;content:string;category?:MemoryCategory}
 export const defaults = {name:'',language:'auto',voice:'',volume:.8,speech:false,memory_enabled:false}
 export type Profile = typeof defaults
-export type Config = {guest:boolean;auth:boolean;chat:boolean;speech:boolean;accountDeletion:boolean;model:string;voices:{id:string;name:string}[];integrations:string[]}
+export type Config = {assistantName?:string;greeting?:string;guest:boolean;auth:boolean;chat:boolean;speech:boolean;accountDeletion:boolean;model:string;voices:{id:string;name:string}[];integrations:string[]}
 export function messageFor(error:unknown) {
   if(error instanceof DOMException && error.name==='NotAllowedError') return 'Der Zugriff auf das Mikrofon oder die Audiowiedergabe wurde verweigert.'
   if(error instanceof DOMException && error.name==='NotFoundError') return 'Kein Mikrofon gefunden.'
