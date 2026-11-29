@@ -4,8 +4,8 @@ const path=require('node:path');
 const allowed=new Set(['GEMINI_API_KEY','GROQ_API_KEY','ELEVENLABS_API_KEY','ELEVENLABS_VOICE_ID','TAVILY_API_KEY']);
 function filename(){return path.join(app.getPath('userData'),'provider-settings.enc')}
 async function load(){
- if(!safeStorage.isEncryptionAvailable())throw new Error('Secure storage unavailable');
  let data;try{data=await fs.readFile(filename())}catch(e){if(e.code==='ENOENT')return {};throw e}
+ if(!safeStorage.isEncryptionAvailable())throw new Error('Secure storage unavailable');
  const parsed=JSON.parse(safeStorage.decryptString(data));
  return Object.fromEntries(Object.entries(parsed).filter(([k,v])=>allowed.has(k)&&typeof v==='string'));
 }
