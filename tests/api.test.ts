@@ -6,6 +6,7 @@ import {consumeChat} from '../src/chat-stream'
 
 test('API protects private routes and streams provider responses without exposing secrets',async()=>{
   process.env.AUTH_ENABLED='true'
+  process.env.TTS_PROVIDER='fish'
   process.env.VITE_SUPABASE_URL='https://supabase.invalid'
   process.env.VITE_SUPABASE_ANON_KEY='public-fixture'
   process.env.GROQ_API_KEY='groq-fixture'
@@ -38,7 +39,7 @@ test('API protects private routes and streams provider responses without exposin
       if(url.pathname.endsWith('/transcriptions')){
         const form=init!.body as FormData
         assert.equal(form.get('model'),'whisper-large-v3-turbo')
-        assert.equal(form.get('language'),null)
+        assert.equal(form.get('language'),'de')
         return Response.json({text:' Guten Morgen '})
       }
       const body=JSON.parse(String(init?.body))
