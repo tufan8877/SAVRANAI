@@ -1,6 +1,6 @@
 {
   "name": "intel-ai-core",
-  "version": "2.0.0",
+  "version": "3.0.0-alpha.1",
   "private": true,
   "main": "main.cjs",
   "devDependencies": {
@@ -12,7 +12,9 @@
     "productName": "Intel AI Core",
     "files": [
       "main.cjs",
-      "preload.cjs"
+      "preload.cjs",
+      "local-backend.cjs",
+      "local-settings.cjs"
     ],
     "win": {
       "target": "nsis",
@@ -20,6 +22,19 @@
     },
     "directories": {
       "output": "dist"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "core-runtime",
+        "to": "core",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "prepare:runtime": "node prepare-runtime.cjs",
+    "build:win": "npm run prepare:runtime && electron-builder --win"
   }
 }
