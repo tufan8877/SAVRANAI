@@ -73,7 +73,7 @@ export function History({chats,id,messages,newChat,open,refresh,report,speak,bus
     </article>)}</section>}
   </>
 }
-function ProviderSettings(){
+export function ProviderSettings(){
  const bridge=(window as unknown as {coreDesktop?:{identityLoad?:()=>Promise<Record<string,string>>;testSettings?:(changes:Record<string,string>)=>Promise<Record<string,string>>;settingsStatus?:()=>Promise<Record<string,boolean>>;saveSettings?:(changes:Record<string,string>)=>Promise<{saved:boolean;restartRequired?:boolean}>}}).coreDesktop
  const [status,setStatus]=useState<Record<string,boolean>>({})
  const [draft,setDraft]=useState<Record<string,string>>({})
@@ -86,7 +86,7 @@ function ProviderSettings(){
  useEffect(()=>{void bridge?.settingsStatus?.().then(setStatus).catch(()=>setNotice('Lokaler Speicher nicht verfügbar.'))},[bridge])
  if(!bridge?.saveSettings)return null
  const fields=[['GEMINI_API_KEY','Gemini'],['GROQ_API_KEY','Groq'],['ELEVENLABS_API_KEY','ElevenLabs'],['ELEVENLABS_VOICE_ID','ElevenLabs Voice-ID'],['TAVILY_API_KEY','Tavily']]
- async function submit(e:FormEvent){e.preventDefault();setBusy(true);try{const result=await bridge?.saveSettings?.(draft);if(result?.saved){setDraft({});setNotice('Gespeichert. CORE startet automatisch neu.');const next=await bridge?.settingsStatus?.();if(next)setStatus(next)}}catch{setNotice('Speichern fehlgeschlagen.')}finally{setBusy(false)}}
+ async function submit(e:FormEvent){e.preventDefault();setBusy(true);try{const result=await bridge?.saveSettings?.(draft);if(result?.saved){setDraft({});setNotice('Gespeichert. CORE startet automatisch neu.');const next=await bridge?.settingsStatus?.();if(next)setStatus(next)}}catch{setNotice('Speichern fehlgeschlagen. Prüfe den Namen und die lokale Speicherung.')}finally{setBusy(false)}}
  return <form className="fields" onSubmit={submit}><h3>Deine persönliche KI einrichten</h3><p>Mindestens Gemini oder Groq ist für den Chat erforderlich. Groq wird zusätzlich für die Audio-Transkription benötigt. ElevenLabs und Voice-ID aktivieren die Sprachausgabe; Tavily ist optional.</p><p className="muted">Schlüssel werden verschlüsselt auf diesem PC gespeichert. Unveränderte Felder bleiben erhalten.</p>{[['CORE_ASSISTANT_NAME','Name deines Assistenten'],['CORE_PERSONALITY','Persönlichkeit und Antwortstil'],['CORE_GREETING','Persönliche Begrüßung']].map(([key,label])=><label key={key}>{label}<input maxLength={key==='CORE_ASSISTANT_NAME'?40:1000} value={draft[key]??identity[key]??''} placeholder={key==='CORE_ASSISTANT_NAME'?'Core':key==='CORE_GREETING'?'Ja, ich höre zu.':'Kurz, freundlich und sachlich'} onChange={e=>setDraft(prev=>({...prev,[key]:e.target.value}))}/></label>)}{fields.map(([key,label])=><label key={key}>{label} · {status[key]?'Konfiguriert':'Nicht konfiguriert'}<input type={key==='ELEVENLABS_VOICE_ID'?'text':'password'} autoComplete="off" maxLength={4096} value={draft[key]||''} onChange={e=>{setChecks({});setDraft(prev=>({...prev,[key]:e.target.value}))}}/><button type="button" onClick={()=>setDraft(prev=>({...prev,[key]:''}))}>Zum Entfernen vormerken</button>{checks[key]&&<span role="status">{checks[key]}</span>}</label>)}<button type="button" disabled={busy||!bridge?.testSettings} onClick={()=>void test()}>API-Verbindungen prüfen</button><button className="action-btn" disabled={busy||!Object.keys(draft).length}>API-Einstellungen speichern</button><p role="status">{notice}</p></form>
 }
 export function Settings({profile,config,save}:{profile:Profile;config?:Config;save:(next:Profile)=>Promise<void>}) {
