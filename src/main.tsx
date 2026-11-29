@@ -58,6 +58,9 @@ function Assistant(){
  const desktopVersion=useDesktopRelease()
   const desktopLocal=Boolean((window as Window & {coreDesktop?:unknown}).coreDesktop)
   const localKey='core.desktop.history.v1'
+  const historyBridge=(window as unknown as {coreDesktop?:{historyLoad?:()=>Promise<string|object>;historySave?:(value:object)=>Promise<void>;onOpenSettings?:(cb:()=>void)=>()=>void}}).coreDesktop
+  const localSnapshot=useRef<Record<string,any>>({})
+  useEffect(()=>historyBridge?.onOpenSettings?.(()=>setPanel('settings')), [historyBridge])
   const [localReady,setLocalReady]=useState(false)
   const [session,setSession]=useState<Session|null>(null)
   const [recovery,setRecovery]=useState(false)
@@ -124,7 +127,7 @@ function Assistant(){
     abort.current?.abort()
     engine.current.dispose()
     setPhase('STANDBY');setMessages([]);setCurrent(undefined);setChats([]);setProfile(defaults);setNotice('');setInput('')
-    if(desktopLocal){try{const stored=JSON.parse(localStorage.getItem(localKey)||'{}');setProfile({...defaults,...stored.profile});setChats(stored.chats||[]);setCurrent(stored.current);setMessages(stored.entries?.[stored.current]||[]);setLocalReady(true)}catch(error){report(error)}return}
+    if(desktopLocal){let active=true;void (async()=>{try{const stored=historyBridge?.historyLoad?await historyBridge.historyLoad():JSON.parse(localStorage.getItem(localKey)||'{}');if(!active)return;localSnapshot.current=stored as Record<string,any>;const s=localSnapshot.current;setProfile({...defaults,...s.profile});setChats(s.chats||[]);setCurrent(s.current);setMessages(s.entries?.[s.current]||[]);setLocalReady(true)}catch(error){if(active)report(error)}})();return ()=>{active=false}}
     if(!uid||!db)return
     let active=true
     const client=db
@@ -138,7 +141,7 @@ function Assistant(){
   },[uid,refresh,report])
   useEffect(()=>{
     if(!desktopLocal||!localReady)return
-    try{const stored=JSON.parse(localStorage.getItem(localKey)||'{}');const entries=stored.entries||{};if(messages.length&&!current){setCurrent(crypto.randomUUID());return}let next=chats;if(current&&messages.length){entries[current]=messages;if(!chats.some(c=>c.id===current)){next=[{id:current,title:messages[0].content.slice(0,100),updated_at:new Date().toISOString()},...chats];setChats(next)}}localStorage.setItem(localKey,JSON.stringify({profile,chats:next,current,entries}))}catch(error){report(error)}
+    try{const stored=localSnapshot.current;const entries=stored.entries||{};if(messages.length&&!current){setCurrent(crypto.randomUUID());return}let next=chats;if(current&&messages.length){entries[current]=messages;if(!chats.some(c=>c.id===current)){next=[{id:current,title:messages[0].content.slice(0,100),updated_at:new Date().toISOString()},...chats];setChats(next)}}const snapshot={profile,chats:next,current,entries};localSnapshot.current=snapshot;if(historyBridge?.historySave)void historyBridge.historySave(snapshot).catch(report);else localStorage.setItem(localKey,JSON.stringify(snapshot))}catch(error){report(error)}
   },[desktopLocal,localReady,current,messages,chats,profile,report])
   useEffect(()=>{
     const update=()=>setOnline(navigator.onLine)
@@ -200,7 +203,7 @@ function Assistant(){
   }
   async function openChat(id:string){
     stopAssistant()
-    if(desktopLocal){sequence.current++;abort.current?.abort();engine.current.stopSpeech();try{const stored=JSON.parse(localStorage.getItem(localKey)||'{}');setMessages(stored.entries?.[id]||[]);setCurrent(id);setInput('');setPhase('STANDBY')}catch(error){report(error)}return}
+    if(desktopLocal){sequence.current++;abort.current?.abort();engine.current.stopSpeech();try{const stored=localSnapshot.current;setMessages(stored.entries?.[id]||[]);setCurrent(id);setInput('');setPhase('STANDBY')}catch(error){report(error)}return}
     if(!db||!uid)return
     const client=db
     const ticket=++sequence.current
