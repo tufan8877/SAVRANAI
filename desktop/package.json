@@ -1,5 +1,5 @@
 {
-  "name": "intel-ai-core",
+  "name": "intel-ai-core-alpha",
   "version": "3.0.0-alpha.1",
   "private": true,
   "main": "main.cjs",
@@ -8,8 +8,8 @@
     "electron-builder": "^26.0.0"
   },
   "build": {
-    "appId": "org.intelaicore.desktop",
-    "productName": "Intel AI Core",
+    "appId": "org.intelaicore.desktop.alpha",
+    "productName": "Intel AI Core Alpha",
     "files": [
       "main.cjs",
       "preload.cjs",
@@ -18,7 +18,7 @@
     ],
     "win": {
       "target": "nsis",
-      "artifactName": "CORE-Windows-${arch}.${ext}"
+      "artifactName": "CORE-Alpha-Windows-${arch}.${ext}"
     },
     "directories": {
       "output": "dist"
