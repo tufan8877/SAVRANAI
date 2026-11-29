@@ -258,6 +258,7 @@ app.use((err: {status?:number;name?:string},_req:Request,res:Response,_next:expr
   if (err.status===413) return error(res,413,'size','Die Datei oder Anfrage ist zu groß.')
   if (err.status===400) return error(res,400,'input','Die Anfrage ist ungültig.')
   if (err.name==='TimeoutError') return error(res,504,'timeout','Der Dienst hat zu lange für eine Antwort gebraucht.')
+  if (process.env.CORE_TEST_DIAGNOSTICS === 'true') console.error('[CORE test failure]',err)
   error(res,500,'server','Der Dienst konnte die Anfrage nicht abschließen.')
 })
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
