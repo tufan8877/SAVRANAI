@@ -17,8 +17,8 @@ test('guest chat and voice work without Supabase or credentials from the browser
     calls++
     if(url.hostname==='api.groq.com'){
       const request=JSON.parse(String(init?.body))
-      assert.match(request.messages[0].content,/Deutsch/)
-      assert.deepEqual(request.messages.slice(1),[
+      assert.match(request.messages.filter((m:{role:string})=>m.role==='system').map((m:{content:string})=>m.content).join(' '),/Deutsch/)
+      assert.deepEqual(request.messages.filter((m:{role:string})=>m.role!=='system'),[
         {role:'assistant',content:'Wir sprachen über Render.'},
         {role:'user',content:'Wie geht es weiter?'},
       ])
