@@ -6,7 +6,7 @@ import type {CoreState} from './Core'
 import {AudioEngine} from './audio'
 import {consumeChat} from './chat-stream'
 import {api,db,defaults,messageFor,type Chat,type Config,type Message,type Profile} from './data'
-import {Account,History,Memories,Settings,SidePanel,type Panel} from './Workspace'
+import {Account,History,Memories,Settings,ProviderSettings,SidePanel,type Panel} from './Workspace'
 import './style.css'
 import desktopPackage from '../desktop/package.json'
 
@@ -67,6 +67,7 @@ function Assistant(){
   const [session,setSession]=useState<Session|null>(null)
   const [recovery,setRecovery]=useState(false)
   const [config,setConfig]=useState<Config>()
+  const [setupDismissed,setSetupDismissed]=useState(false)
   const [profile,setProfile]=useState<Profile>(defaults)
   const [chats,setChats]=useState<Chat[]>([])
   const [messages,setMessages]=useState<Message[]>([])
@@ -837,7 +838,7 @@ function Assistant(){
       </div>
       <div className="interaction">
         {notice&&<div className="feedback" role="alert">{notice}<button className="icon-button" aria-label="Hinweis schließen" onClick={()=>{setNotice('');if(phase==='ERROR')setPhase('STANDBY')}}><X size={16}/></button></div>}
-        {!notice&&last&&<div className="latest" aria-live={phase==='PROCESSING'?'off':'polite'}><b>{last.role==='assistant'?'CORE':'Du'}</b><div>{last.content}</div><button className="icon-button" title="Gespräch öffnen" aria-label="Gespräch öffnen" onClick={()=>setPanel('history')}><ChevronDown size={16}/></button></div>}
+        {!notice&&last&&<div className="latest" aria-live={phase==='PROCESSING'?'off':'polite'}><b>{last.role==='assistant'?(config?.assistantName||'CORE'):'Du'}</b><div>{last.content}</div><button className="icon-button" title="Gespräch öffnen" aria-label="Gespräch öffnen" onClick={()=>setPanel('history')}><ChevronDown size={16}/></button></div>}
         {!last&&!notice&&<div className="suggestions">{suggestions.map(({icon:Icon,label,prompt})=><button key={label} onClick={()=>{setInput(prompt);inputRef.current?.focus()}}><Icon size={15}/>{label}</button>)}</div>}
         <form className="composer" onSubmit={submit}>
           <input type="file" accept=".pdf,.txt,.docx,.png,.jpg,.jpeg,.webp" hidden ref={fileRef} onChange={e=>{void attach(e.target.files?.[0]);e.target.value=''}}/>
@@ -853,7 +854,8 @@ function Assistant(){
       </div>
     </main>
     <footer><div><i className={online?'':'off'}/>{online?'SYSTEM ONLINE':'SYSTEM OFFLINE'}</div><span><a href="/?app=1&amp;page=impressum" style={{color:"inherit",textDecoration:"underline"}}>Impressum</a></span><button className="install" onClick={()=>setInstallHelp(v=>!v)}><Download size={13}/> Installieren</button></footer>
-    {voicePrompt&&config&&((guest||session)&&!recovery)&&<div role="dialog" aria-modal="true" aria-label="Sprachassistent starten" style={{position:'fixed',inset:0,zIndex:1000,display:'grid',placeItems:'center',background:'rgba(0,0,0,.78)',padding:20}}><div style={{maxWidth:360,width:'100%',background:'#15110d',border:'1px solid #8d693e',borderRadius:16,padding:24,color:'#f1d2a5',textAlign:'center'}}><Mic size={30}/><h2>CORE Sprachmodus</h2><p>Erlaube das Mikrofon und starte das Gespräch mit „Hey {config.assistantName||'Core'}“. Nach einer Antwort kannst du direkt weiterreden. Die Spracherkennung des Browsers kann gesprochene Sätze zur Verarbeitung übertragen.</p><button className="action-btn" onClick={()=>{void toggleAssistant()}}>Mikrofon zulassen</button><button className="action-btn" onClick={()=>setVoicePrompt(false)}>Nur Text verwenden</button></div></div>}
+    {desktopLocal&&config&&!config.chat&&!setupDismissed&&<div role="dialog" aria-modal="true" aria-label="Persönliche KI einrichten" style={{position:'fixed',inset:0,zIndex:1100,display:'grid',placeItems:'center',background:'rgba(0,0,0,.85)',padding:16}}><section style={{width:'100%',maxWidth:560,maxHeight:'90vh',overflowY:'auto',background:'#15110d',color:'#f1d2a5',border:'1px solid #8d693e',borderRadius:16,padding:24}}><h2>Willkommen bei Intel AI Core</h2><p>Erstelle deinen eigenen Assistenten. Wähle einen Namen, verbinde mindestens einen KI-Anbieter und speichere deine Einstellungen. Anbieter können eigene Kosten berechnen.</p><ProviderSettings/><button className="action-btn" onClick={()=>setSetupDismissed(true)}>Später einrichten</button></section></div>}
+    {voicePrompt&&config&&(!desktopLocal||config.chat||setupDismissed)&&((guest||session)&&!recovery)&&<div role="dialog" aria-modal="true" aria-label="Sprachassistent starten" style={{position:'fixed',inset:0,zIndex:1000,display:'grid',placeItems:'center',background:'rgba(0,0,0,.78)',padding:20}}><div style={{maxWidth:360,width:'100%',background:'#15110d',border:'1px solid #8d693e',borderRadius:16,padding:24,color:'#f1d2a5',textAlign:'center'}}><Mic size={30}/><h2>CORE Sprachmodus</h2><p>Erlaube das Mikrofon und starte das Gespräch mit „Hey {config.assistantName||'Core'}“. Nach einer Antwort kannst du direkt weiterreden. Die Spracherkennung des Browsers kann gesprochene Sätze zur Verarbeitung übertragen.</p><button className="action-btn" onClick={()=>{void toggleAssistant()}}>Mikrofon zulassen</button><button className="action-btn" onClick={()=>setVoicePrompt(false)}>Nur Text verwenden</button></div></div>}
     {installHelp&&<div className="install-help" role="status"><strong>CORE installieren</strong><div style={{display:"flex",flexDirection:"column",gap:10,marginTop:10}}><a href="https://github.com/tufan8877/SAVRANAI/releases/download/desktop-v1/CORE-Windows-x64.exe" style={{color:"#efae5d"}}>Windows (64-Bit) herunterladen {desktopVersion?'· v'+desktopVersion:''}</a><span>Die Webversion bleibt auf allen Geräten im Browser verfügbar.</span><button className="action-btn" onClick={()=>setInstallHelp(false)}>Schließen</button></div></div>}
     {businessOpen&&<SidePanel title="Business-Arbeitsbereich" close={()=>setBusinessOpen(false)}><div className="fields"><p className="muted">CORE für Unternehmen. Chat und Entwürfe sind verfügbar. Die folgenden Verwaltungsmodule befinden sich in Planung.</p>{businessModules.map(({icon:Icon,label,description})=><div key={label} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 0",borderBottom:"1px solid rgba(239,174,93,.2)"}}><Icon size={20}/><div style={{flex:1}}><strong>{label}</strong><p className="muted">{description}</p></div><small>Geplant</small></div>)}</div></SidePanel>}
     {panel&&<SidePanel title={titles[panel]} close={close}>
