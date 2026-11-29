@@ -1,6 +1,6 @@
 {
   "name": "intel-ai-core-alpha",
-  "version": "3.0.0-alpha.1",
+  "version": "3.0.0-alpha.2",
   "private": true,
   "main": "main.cjs",
   "devDependencies": {
@@ -27,6 +27,16 @@
       {
         "from": "core-runtime",
         "to": "core",
+        "filter": [
+          "build/**/*",
+          "dist/**/*",
+          "package.json",
+          "package-lock.json"
+        ]
+      },
+      {
+        "from": "core-runtime/node_modules",
+        "to": "core/node_modules",
         "filter": [
           "**/*"
         ]
