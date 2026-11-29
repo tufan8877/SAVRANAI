@@ -26,7 +26,7 @@ else{
  process.env.CORE_LOCAL_TOKEN=randomBytes(32).toString('hex');
  url=await localBackend.start();
  const ses=session.defaultSession;
- ses.webRequest.onBeforeSendHeaders({urls:[url+'/api/*']},(details,callback)=>{callback({requestHeaders:{...details.requestHeaders,'X-Core-Local-Token':process.env.CORE_LOCAL_TOKEN}})});
+ ses.webRequest.onBeforeSendHeaders({urls:['http://127.0.0.1/*']},(details,callback)=>{const u=new URL(details.url);callback({requestHeaders:u.origin===url&&u.pathname.startsWith('/api/')?{...details.requestHeaders,'X-Core-Local-Token':process.env.CORE_LOCAL_TOKEN}:details.requestHeaders})});
  ses.setPermissionRequestHandler((wc,permission,callback,details)=>callback(trusted(details.requestingUrl||wc.getURL())&&permission==='media'&&Array.isArray(details.mediaTypes)&&details.mediaTypes.length>0&&details.mediaTypes.every(t=>t==='audio')));
  ses.setPermissionCheckHandler((wc,permission,origin,details)=>trusted(origin)&&permission==='media'&&details.mediaType==='audio');
  win=new BrowserWindow({width:1100,height:850,minWidth:360,minHeight:500,autoHideMenuBar:true,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,preload:path.join(__dirname,'preload.cjs')}});
@@ -301,6 +301,6 @@ else{
  return action.kind==='read'?JSON.parse(result.stdout):{body:'Antwortentwurf in Outlook geöffnet. Bitte Empfänger und Inhalt prüfen und selbst senden.'};
  }finally{localBusy=false}
  });
- win.loadURL(url+'/?app=1');
- }).catch(error=>{console.error('CORE startup failed',error);app.quit()});
+ await win.loadURL(url+'/?app=1');
+ }).catch(async error=>{console.error('CORE startup failed',error);const detail=String(error?.stack||error);try{await fs.mkdir(app.getPath('userData'),{recursive:true});await fs.writeFile(path.join(app.getPath('userData'),'startup-error.log'),detail)}catch{} dialog.showErrorBox('CORE – Startfehler',detail);app.quit()});
 }
