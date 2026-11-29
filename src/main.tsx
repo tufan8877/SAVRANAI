@@ -596,14 +596,18 @@ function Assistant(){
   }
   latestVoice.current=(text)=>{
     const command=text.trim()
-    const wake=command.match(/^(?:(?:hey|hei|he|hallo)[\s,!.:-]+(?:core|kor|kore|chor|kohr|cor)\b|(?:hey|hei|he|hallo)[\s,!.?:-]*$)[\s,!.?:-]*/i)
+    const name=config?.assistantName||'Core'
+    const names=name.toLowerCase()==='core'?['core','kor','kore','chor','kohr','cor']:[name]
+    const normalized=command.toLocaleLowerCase()
+    const prefix=['hey','hei','he','hallo'].flatMap(h=>names.map(n=>h+' '+n.toLocaleLowerCase())).find(p=>normalized===p||(normalized.startsWith(p)&&/[\s,!.?:-]/.test(normalized.charAt(p.length))))
+    const wake=prefix?[command.slice(0,prefix.length)+(command.slice(prefix.length).match(/^[\s,!.?:-]*/)?.[0]||'')]:null
     if(!wake&&Date.now()>followupUntil.current)return false
     followupUntil.current=0
     setAwaitingCommand(false)
     const request=wake?command.slice(wake[0].length).trim():command
     recognition.current?.abort()
     if(/^(?:stopp|stop|schlafmodus|ruhe)[.!]?$/i.test(request)){stopAssistant();return true}
-    if(!request){const ticket=++sequence.current;void speak('Ja, ich höre zu.',ticket).finally(()=>{if(ticket===sequence.current){followupUntil.current=Date.now()+30000;setAwaitingCommand(true);setPhase('STANDBY')}})}
+    if(!request){const ticket=++sequence.current;void speak(config?.greeting||'Ja, ich höre zu.',ticket).finally(()=>{if(ticket===sequence.current){followupUntil.current=Date.now()+30000;setAwaitingCommand(true);setPhase('STANDBY')}})}
     else void send(request,undefined,true)
     return true
   }
@@ -620,7 +624,7 @@ function Assistant(){
         if(value==='READY'){setRecognitionReady(true);setVoiceTrace('Windows-Spracherkennung lokal bereit')}
         else if(value.startsWith('LEVEL:')){setVoiceTrace('Windows Mikrofonpegel: '+value.slice(6)+' %')}
         else if(value.startsWith('MATCH:')){setVoiceTrace('Windows erkannt: '+value.slice(6))}
-        else if(value==='WAKE'){followupUntil.current=Date.now()+30000;setAwaitingCommand(true);setVoiceTrace('Hey Core erkannt – Sprachausgabe');void native.nativeVoice!(false).catch(()=>{});const ticket=++sequence.current;void speak('Ja, ich höre zu.',ticket).finally(()=>{if(ticket===sequence.current){followupUntil.current=Date.now()+30000;setPhase('STANDBY')}})}
+        else if(value==='WAKE'){followupUntil.current=Date.now()+30000;setAwaitingCommand(true);setVoiceTrace('Hey '+(config?.assistantName||'Core')+' erkannt – Sprachausgabe');void native.nativeVoice!(false).catch(()=>{});const ticket=++sequence.current;void speak(config?.greeting||'Ja, ich höre zu.',ticket).finally(()=>{if(ticket===sequence.current){followupUntil.current=Date.now()+30000;setPhase('STANDBY')}})}
         else if(value==='LISTEN'){setRecognitionReady(true);setAwaitingCommand(true);setVoiceTrace('Ich höre zu – bitte sprechen')}
         else if(value==='EMPTY'){followupUntil.current=0;setAwaitingCommand(false)}
         else if(value.startsWith('TEXT:')){followupUntil.current=0;setAwaitingCommand(false);setVoiceTrace('Erkannt: '+value.slice(5));void send(value.slice(5),undefined,true)}
@@ -829,7 +833,7 @@ function Assistant(){
     <main className="command">
       <div className="stage">
         <button type="button" aria-label={handsFree?"Mikrofon ausschalten":"Mikrofon einschalten"} title={handsFree?"Mikrofon ausschalten":"Mikrofon einschalten"} aria-pressed={handsFree} disabled={busy&&!handsFree} onClick={()=>void toggleAssistant()} style={{display:"grid",placeItems:"center",width:"100%",border:0,background:"transparent",cursor:"pointer"}}><Orb mode={state} level={level} reduced={reduced}/></button>
-        <div className="identity"><p>Dein digitaler Mitarbeiter · KI für Unternehmen</p><div className={'status '+state.toLowerCase()+(online?' connection-online':' connection-offline')} role="status"><i/>{handsFree&&state==='STANDBY'?(recognitionReady?(awaitingCommand?'Ich höre zu – stelle deine Frage':'Sag „Hey CORE“ – ich bin für dich da.'):'Mikrofon wird verbunden …'):labels[state]}</div>{desktopLocal&&micDevices.length>0&&<label style={{fontSize:12}}>Mikrofon <select aria-label="Mikrofon auswählen" value={micId} onChange={e=>{setMicId(e.target.value);localStorage.setItem('core.desktop.mic',e.target.value)}}><option value="">Windows-Standard</option>{micDevices.filter(d=>d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications').map(d=><option key={d.deviceId} value={d.deviceId}>{d.label||'Mikrofon'}</option>)}</select></label>}{handsFree&&voiceTrace&&<p style={{fontSize:12,opacity:.85,maxWidth:340,overflowWrap:'anywhere'}}>{voiceTrace}</p>}</div>
+        <div className="identity"><p>Dein digitaler Mitarbeiter · KI für Unternehmen</p><div className={'status '+state.toLowerCase()+(online?' connection-online':' connection-offline')} role="status"><i/>{handsFree&&state==='STANDBY'?(recognitionReady?(awaitingCommand?'Ich höre zu – stelle deine Frage':'Sag „Hey '+(config?.assistantName||'Core')+'“ – ich bin für dich da.'):'Mikrofon wird verbunden …'):labels[state]}</div>{desktopLocal&&micDevices.length>0&&<label style={{fontSize:12}}>Mikrofon <select aria-label="Mikrofon auswählen" value={micId} onChange={e=>{setMicId(e.target.value);localStorage.setItem('core.desktop.mic',e.target.value)}}><option value="">Windows-Standard</option>{micDevices.filter(d=>d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications').map(d=><option key={d.deviceId} value={d.deviceId}>{d.label||'Mikrofon'}</option>)}</select></label>}{handsFree&&voiceTrace&&<p style={{fontSize:12,opacity:.85,maxWidth:340,overflowWrap:'anywhere'}}>{voiceTrace}</p>}</div>
       </div>
       <div className="interaction">
         {notice&&<div className="feedback" role="alert">{notice}<button className="icon-button" aria-label="Hinweis schließen" onClick={()=>{setNotice('');if(phase==='ERROR')setPhase('STANDBY')}}><X size={16}/></button></div>}
@@ -849,7 +853,7 @@ function Assistant(){
       </div>
     </main>
     <footer><div><i className={online?'':'off'}/>{online?'SYSTEM ONLINE':'SYSTEM OFFLINE'}</div><span><a href="/?app=1&amp;page=impressum" style={{color:"inherit",textDecoration:"underline"}}>Impressum</a></span><button className="install" onClick={()=>setInstallHelp(v=>!v)}><Download size={13}/> Installieren</button></footer>
-    {voicePrompt&&config&&((guest||session)&&!recovery)&&<div role="dialog" aria-modal="true" aria-label="Sprachassistent starten" style={{position:'fixed',inset:0,zIndex:1000,display:'grid',placeItems:'center',background:'rgba(0,0,0,.78)',padding:20}}><div style={{maxWidth:360,width:'100%',background:'#15110d',border:'1px solid #8d693e',borderRadius:16,padding:24,color:'#f1d2a5',textAlign:'center'}}><Mic size={30}/><h2>CORE Sprachmodus</h2><p>Erlaube das Mikrofon und starte das Gespräch mit „Hey CORE“. Nach einer Antwort kannst du direkt weiterreden. Die Spracherkennung des Browsers kann gesprochene Sätze zur Verarbeitung übertragen.</p><button className="action-btn" onClick={()=>{void toggleAssistant()}}>Mikrofon zulassen</button><button className="action-btn" onClick={()=>setVoicePrompt(false)}>Nur Text verwenden</button></div></div>}
+    {voicePrompt&&config&&((guest||session)&&!recovery)&&<div role="dialog" aria-modal="true" aria-label="Sprachassistent starten" style={{position:'fixed',inset:0,zIndex:1000,display:'grid',placeItems:'center',background:'rgba(0,0,0,.78)',padding:20}}><div style={{maxWidth:360,width:'100%',background:'#15110d',border:'1px solid #8d693e',borderRadius:16,padding:24,color:'#f1d2a5',textAlign:'center'}}><Mic size={30}/><h2>CORE Sprachmodus</h2><p>Erlaube das Mikrofon und starte das Gespräch mit „Hey {config.assistantName||'Core'}“. Nach einer Antwort kannst du direkt weiterreden. Die Spracherkennung des Browsers kann gesprochene Sätze zur Verarbeitung übertragen.</p><button className="action-btn" onClick={()=>{void toggleAssistant()}}>Mikrofon zulassen</button><button className="action-btn" onClick={()=>setVoicePrompt(false)}>Nur Text verwenden</button></div></div>}
     {installHelp&&<div className="install-help" role="status"><strong>CORE installieren</strong><div style={{display:"flex",flexDirection:"column",gap:10,marginTop:10}}><a href="https://github.com/tufan8877/SAVRANAI/releases/download/desktop-v1/CORE-Windows-x64.exe" style={{color:"#efae5d"}}>Windows (64-Bit) herunterladen {desktopVersion?'· v'+desktopVersion:''}</a><span>Die Webversion bleibt auf allen Geräten im Browser verfügbar.</span><button className="action-btn" onClick={()=>setInstallHelp(false)}>Schließen</button></div></div>}
     {businessOpen&&<SidePanel title="Business-Arbeitsbereich" close={()=>setBusinessOpen(false)}><div className="fields"><p className="muted">CORE für Unternehmen. Chat und Entwürfe sind verfügbar. Die folgenden Verwaltungsmodule befinden sich in Planung.</p>{businessModules.map(({icon:Icon,label,description})=><div key={label} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 0",borderBottom:"1px solid rgba(239,174,93,.2)"}}><Icon size={20}/><div style={{flex:1}}><strong>{label}</strong><p className="muted">{description}</p></div><small>Geplant</small></div>)}</div></SidePanel>}
     {panel&&<SidePanel title={titles[panel]} close={close}>
