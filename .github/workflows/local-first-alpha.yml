@@ -1,0 +1,32 @@
+name: CORE Windows Alpha
+on:
+  push:
+    branches: [local-first-v3]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm install --prefix desktop --no-audit --no-fund
+      - run: node --check desktop/main.cjs
+      - run: node --check desktop/preload.cjs
+      - run: node --check desktop/local-backend.cjs
+      - run: node --check desktop/local-settings.cjs
+      - run: npm --prefix desktop run build:win -- --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CORE-Windows-Alpha
+          path: desktop/dist/CORE-Alpha-Windows-x64.exe
+          if-no-files-found: error
