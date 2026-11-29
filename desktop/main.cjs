@@ -5,7 +5,9 @@ const {execFile,spawn}=require('node:child_process');
 const {promisify}=require('node:util');
 const run=promisify(execFile);
 let localBusy=false;
-const url='https://savranai.onrender.com';
+let url;
+const localBackend=require('./local-backend.cjs');
+const {randomBytes}=require('node:crypto');
 const trusted=u=>{try{return new URL(u).origin===url}catch{return false}};
 let win,tray,quitting=false;
 function show(){if(win&&!win.isDestroyed()){win.show();win.focus()}}
@@ -18,8 +20,11 @@ if(!app.requestSingleInstanceLock())app.quit();
 else{
  app.on('second-instance',show);
  app.on('before-quit',()=>{quitting=true});
- app.whenReady().then(()=>{
+ app.whenReady().then(async()=>{
+ process.env.CORE_LOCAL_TOKEN=randomBytes(32).toString('hex');
+ url=await localBackend.start();
  const ses=session.defaultSession;
+ ses.webRequest.onBeforeSendHeaders({urls:[url+'/api/*']},(details,callback)=>{callback({requestHeaders:{...details.requestHeaders,'X-Core-Local-Token':process.env.CORE_LOCAL_TOKEN}})});
  ses.setPermissionRequestHandler((wc,permission,callback,details)=>callback(trusted(details.requestingUrl||wc.getURL())&&permission==='media'&&Array.isArray(details.mediaTypes)&&details.mediaTypes.length>0&&details.mediaTypes.every(t=>t==='audio')));
  ses.setPermissionCheckHandler((wc,permission,origin,details)=>trusted(origin)&&permission==='media'&&details.mediaType==='audio');
  win=new BrowserWindow({width:1100,height:850,minWidth:360,minHeight:500,autoHideMenuBar:true,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,preload:path.join(__dirname,'preload.cjs')}});
