@@ -12,6 +12,7 @@ permissions:
   contents: write
 jobs:
   build:
+    if: github.ref != 'refs/heads/local-first-v3'
     strategy:
       matrix:
         include:
