@@ -73,10 +73,22 @@ export function History({chats,id,messages,newChat,open,refresh,report,speak,bus
     </article>)}</section>}
   </>
 }
+function ProviderSettings(){
+ const bridge=(window as unknown as {coreDesktop?:{settingsStatus?:()=>Promise<Record<string,boolean>>;saveSettings?:(changes:Record<string,string>)=>Promise<{saved:boolean;restartRequired?:boolean}>}}).coreDesktop
+ const [status,setStatus]=useState<Record<string,boolean>>({})
+ const [draft,setDraft]=useState<Record<string,string>>({})
+ const [notice,setNotice]=useState('')
+ const [busy,setBusy]=useState(false)
+ useEffect(()=>{void bridge?.settingsStatus?.().then(setStatus).catch(()=>setNotice('Lokaler Speicher nicht verfügbar.'))},[bridge])
+ if(!bridge?.saveSettings)return null
+ const fields=[['GEMINI_API_KEY','Gemini'],['GROQ_API_KEY','Groq'],['ELEVENLABS_API_KEY','ElevenLabs'],['ELEVENLABS_VOICE_ID','ElevenLabs Voice-ID'],['TAVILY_API_KEY','Tavily']]
+ async function submit(e:FormEvent){e.preventDefault();setBusy(true);try{const result=await bridge?.saveSettings?.(draft);if(result?.saved){setDraft({});setNotice('Gespeichert. CORE vollständig neu starten.');const next=await bridge?.settingsStatus?.();if(next)setStatus(next)}}catch{setNotice('Speichern fehlgeschlagen.')}finally{setBusy(false)}}
+ return <form className="fields" onSubmit={submit}><h3>Lokale API-Einstellungen</h3><p className="muted">Schlüssel werden verschlüsselt auf diesem PC gespeichert. Unveränderte Felder bleiben erhalten.</p>{fields.map(([key,label])=><label key={key}>{label} · {status[key]?'Konfiguriert':'Nicht konfiguriert'}<input type="password" autoComplete="off" maxLength={4096} value={draft[key]||''} onChange={e=>setDraft(prev=>({...prev,[key]:e.target.value}))}/><button type="button" onClick={()=>setDraft(prev=>({...prev,[key]:''}))}>Zum Entfernen vormerken</button></label>)}<button className="action-btn" disabled={busy||!Object.keys(draft).length}>API-Einstellungen speichern</button><p role="status">{notice}</p></form>
+}
 export function Settings({profile,config,save}:{profile:Profile;config?:Config;save:(next:Profile)=>Promise<void>}) {
   const [draft,setDraft]=useState(profile)
   useEffect(()=>setDraft(profile),[profile])
-  return <form className="fields" onSubmit={e=>{e.preventDefault();void save(draft)}}>
+  return <><form className="fields" onSubmit={e=>{e.preventDefault();void save(draft)}}>
     <label>Antwortsprache<select value={draft.language} onChange={e=>setDraft({...draft,language:e.target.value})}>
       <option value="auto">Automatisch</option><option value="de">Deutsch</option><option value="en">English</option>
     </select></label>
@@ -85,10 +97,10 @@ export function Settings({profile,config,save}:{profile:Profile;config?:Config;s
     </select></label>
     <label>Lautstärke · {Math.round(draft.volume*100)} %<input type="range" min={0} max={1} step={.01} value={draft.volume} onChange={e=>setDraft({...draft,volume:Number(e.target.value)})}/></label>
     <label className="check"><input type="checkbox" checked={draft.speech} onChange={e=>setDraft({...draft,speech:e.target.checked})}/> Antworten automatisch vorlesen</label>
-    {!config?.speech&&<p className="muted">Sprachausgabe erfordert eine Fish Audio-Konfiguration.</p>}
+    {!config?.speech&&<p className="muted">Sprachausgabe erfordert eine konfigurierte Stimme.</p>}
     <p className="muted">Sprachmodell · {config?.model||'–'}</p>
     <button className="action-btn">Speichern</button>
-  </form>
+  </form><ProviderSettings/></>
 }
 export function Memories({profile,save,report,userId}:{profile:Profile;userId:string;save:(next:Profile)=>Promise<void>;report:(error:unknown)=>void}) {
   const [list,setList]=useState<Memory[]>([])
