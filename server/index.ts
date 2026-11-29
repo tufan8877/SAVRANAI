@@ -23,7 +23,7 @@ if (local) app.use((req,res,next)=>{
   if (!/^127\.0\.0\.1:\d+$/.test(host) || (req.headers.origin && req.headers.origin !== 'http://'+host) || req.headers['sec-fetch-site']==='cross-site') {
     res.status(403).end(); return
   }
-  if (req.path.startsWith('/api/') && req.headers['x-core-local-token'] !== process.env.CORE_LOCAL_TOKEN) {
+  if (req.path.startsWith('/api/') && (!process.env.CORE_LOCAL_TOKEN || req.headers['x-core-local-token'] !== process.env.CORE_LOCAL_TOKEN)) {
     res.status(403).end(); return
   }
   next()
@@ -45,7 +45,7 @@ app.use(helmet({
   contentSecurityPolicy: {directives:{
     connectSrc:["'self'",...(supabaseOrigin ? [supabaseOrigin] : [])],
     imgSrc:["'self'",'data:'], styleSrc:["'self'","'unsafe-inline'"], mediaSrc:["'self'",'blob:'],
-    upgradeInsecureRequests:production ? [] : null,
+    upgradeInsecureRequests:production && !local ? [] : null,
   }},
   referrerPolicy:{policy:'no-referrer'},
   strictTransportSecurity:production && !local,
@@ -67,7 +67,6 @@ app.use('/api',async (req,res,next) => {
   if (!url || !key) return error(res,503,'supabase_config','Supabase ist noch nicht konfiguriert.')
   const token = req.headers.authorization?.match(/^Bearer ([^ ]+)$/i)?.[1]
   if (!token) {
-    if (req.method==='POST' && ['/chat','/speech','/transcribe','/photo','/files/validate'].includes(req.path)) return next()
     return error(res,401,'login','Bitte melde dich an.')
   }
   const db = createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:'Bearer '+token}}})
@@ -212,7 +211,7 @@ app.post('/api/speech',async (req,res) => {
   if (!speechReady) return error(res,503,'speech_config','Sprachanbieter und Voice-ID müssen konfiguriert werden.')
   const input = z.object({text:z.string().trim().min(1).max(24000),voice:z.string().max(80).optional(),natural:z.boolean().optional()}).safeParse(req.body)
   if (!input.success) return error(res,400,'speech_input','Ungültiger Text für die Sprachausgabe.')
-  const voice = voices.some(item=>item.id===input.data.voice)?input.data.voice!:voices[0].id
+  const voice = input.data.voice ?? voices[0].id
   if (!voices.some(item=>item.id===voice)) return error(res,400,'speech_voice','Diese Stimme ist nicht verfügbar.')
   const response = await synthesize(input.data.text,voice,signalFor(res),input.data.natural===true)
   if (!response.ok || !response.body) { await response.body?.cancel(); console.warn(speechProvider+' HTTP',response.status); if(response.status===401||response.status===403)return error(res,502,'speech_credentials',speechProvider+': API-Key oder Berechtigung ungültig.'); if(response.status===402)return error(res,502,'speech_credit',speechProvider+': API-Guthaben fehlt.'); return upstreamError(res,response.status,speechProvider) }
