@@ -68,6 +68,7 @@ else{
  const result=await dialog.showMessageBox(win,{type:'question',title:'CORE Einstellungen',message:'API-Einstellungen lokal speichern?',detail:'Die Schlüssel werden verschlüsselt gespeichert. CORE muss anschließend vollständig neu gestartet werden.',buttons:['Abbrechen','Speichern'],defaultId:0,cancelId:0});
  if(result.response!==1)return {saved:false};
  await localSettings.save(changes);
+ setTimeout(()=>{app.relaunch();app.exit(0)},1200);
  return {saved:true,restartRequired:true};
  });
  ipcMain.handle('core:native-voice',async(event,enabled)=>{
