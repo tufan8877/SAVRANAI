@@ -1,6 +1,6 @@
 import {useEffect,useState,type FormEvent,type ReactNode} from 'react'
 import type {Session} from '@supabase/supabase-js'
-import {AudioLines,Copy,LogOut,Pencil,Plus,Search,Trash2,X} from 'lucide-react'
+import {AudioLines,Copy,LogOut,Ellipsis,Pencil,Plus,Search,Trash2,X,Settings2,SquarePen,PanelLeftClose} from 'lucide-react'
 import {api,db,messageFor,type Chat,type Config,type Memory,type MemoryCategory,type Message,type Profile} from './data'
 
 export type Panel = 'history'|'settings'|'memory'|'integrations'|'profile'|null
@@ -11,13 +11,13 @@ export function SidePanel({title,close,children}:{title:string;close:()=>void;ch
     return ()=>window.removeEventListener('keydown',escape)
   },[close])
   return <aside className="drawer" aria-label={title}>
-    <div className="drawer-head"><h2>{title}</h2><button className="icon-button" aria-label="Schließen" onClick={close}><X size={19}/></button></div>
+    <div className="drawer-head"><h2>{title==='Gesprächsverlauf'?'INTEL AI CORE':title}</h2><button className="icon-button" aria-label="Schließen" onClick={close}>{title==='Gesprächsverlauf'?<PanelLeftClose size={19}/>:<X size={19}/>}</button></div>
     {children}
   </aside>
 }
-export function History({chats,id,messages,newChat,open,refresh,report,speak,busy,guest,localMode=false}:{
+export function History({chats,id,messages,newChat,open,refresh,report,speak,busy,guest,localMode=false,localChange,openSettings}:{
   chats:Chat[];id?:string;messages:Message[];newChat:()=>void;open:(id:string)=>void;
-  refresh:()=>Promise<void>;report:(error:unknown)=>void;speak:(text:string)=>void;busy:boolean;guest:boolean;localMode?:boolean
+  refresh:()=>Promise<void>;report:(error:unknown)=>void;speak:(text:string)=>void;busy:boolean;guest:boolean;localMode?:boolean;localChange?:(id:string,title?:string)=>void;openSettings?:()=>void
 }) {
   const [search,setSearch]=useState('')
   const [results,setResults]=useState<Chat[]>()
@@ -34,12 +34,14 @@ export function History({chats,id,messages,newChat,open,refresh,report,speak,bus
     },250)
     return ()=>{clearTimeout(timer);request.abort()}
   },[search,chats,report,guest,localMode])
+  const [menu,setMenu]=useState<string>()
   const [editing,setEditing]=useState<string>()
   const [title,setTitle]=useState('')
   const [copied,setCopied]=useState<number>()
   async function change(chat:Chat,remove=false) {
-    if(!db)return
     if(remove&&!confirm('Dieses Gespräch und alle Nachrichten löschen?'))return
+    if(localMode){localChange?.(chat.id,remove?undefined:title.trim());setEditing(undefined);setMenu(undefined);return}
+    if(!db)return
     try {
       const result=remove?await db.from('conversations').delete().eq('id',chat.id):
         await db.from('conversations').update({title:title.trim()}).eq('id',chat.id)
@@ -49,23 +51,26 @@ export function History({chats,id,messages,newChat,open,refresh,report,speak,bus
       await refresh()
     }catch(error){report(error)}
   }
+  const visible=(search.trim()?(localMode?chats.filter(c=>c.title.toLowerCase().includes(search.toLowerCase())):(results||[])):chats).slice().sort((a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at));
+  const group=(date:string)=>{const d=new Date(date);const now=new Date();const yesterday=new Date();yesterday.setDate(now.getDate()-1);return d.toDateString()===now.toDateString()?'Heute':d.toDateString()===yesterday.toDateString()?'Gestern':'Älter'};
   return <>
-    <button className="action-btn" onClick={newChat} disabled={busy}><Plus size={16}/> Neues Gespräch</button>
+    <button className="action-btn history-new" onClick={newChat} disabled={busy}><SquarePen size={17}/> Neues Gespräch</button>
     {guest?<p className="muted">Das Gespräch ist nur in diesem Tab verfügbar.</p>:<>
     <label className="search-field"><Search size={16}/><input placeholder="Gespräche suchen" aria-label="Gespräche suchen" value={search} maxLength={150} onChange={e=>{setSearch(e.target.value);setResults(undefined)}}/></label>
     <div className="chat-list">
-      {(search.trim()?(localMode?chats.filter(c=>c.title.toLowerCase().includes(search.toLowerCase())):(results||[])):chats).map(chat=>
+      {visible.map((chat,index)=><div key={chat.id} className="history-item">{(index===0||group(visible[index-1].updated_at)!==group(chat.updated_at))&&<h3 className="history-group">{group(chat.updated_at)}</h3>}
         <div key={chat.id} className={'chat-row '+(chat.id===id?'selected':'')}>
           {editing===chat.id?<form onSubmit={e=>{e.preventDefault();void change(chat)}}><input aria-label="Gesprächstitel" value={title} maxLength={150} required onChange={e=>setTitle(e.target.value)}/><button>Speichern</button><button type="button" onClick={()=>setEditing(undefined)}>Abbrechen</button></form>:
           <><button className="chat-name" disabled={busy} onClick={()=>open(chat.id)}>{chat.title}</button>
-          {!localMode&&<><button aria-label="Umbenennen" className="icon-button" disabled={busy} onClick={()=>{setEditing(chat.id);setTitle(chat.title)}}><Pencil size={14}/></button>
-          <button aria-label="Löschen" className="icon-button" disabled={busy} onClick={()=>void change(chat,true)}><Trash2 size={14}/></button></>}</>}
-        </div>)}
+          <button className="icon-button" aria-label="Gesprächsoptionen" onClick={()=>setMenu(menu===chat.id?undefined:chat.id)}><Ellipsis size={18}/></button>{menu===chat.id&&<div className="history-menu"><button aria-label="Umbenennen" className="icon-button" disabled={busy} onClick={()=>{setEditing(chat.id);setTitle(chat.title)}}><Pencil size={14}/> Umbenennen</button>
+          <button aria-label="Löschen" className="icon-button" disabled={busy} onClick={()=>void change(chat,true)}><Trash2 size={14}/> Löschen</button></div>}</>}
+        </div></div>)}
       {!search.trim()&&!chats.length&&<p className="muted">Noch keine gespeicherten Gespräche.</p>}
-      {search.trim()&&results?.length===0&&<p className="muted">Keine passenden Gespräche.</p>}
+      {search.trim()&&visible.length===0&&<p className="muted">Keine passenden Gespräche.</p>}
     </div>
     </>}
-    {!!messages.length&&<section className="transcript" aria-label="Nachrichten im aktuellen Gespräch">{messages.map((m,i)=><article key={m.id||i}>
+    {localMode&&openSettings&&<button className="history-settings" onClick={openSettings}><Settings2 size={17}/> Einstellungen</button>}
+    {!localMode&&!!messages.length&&<section className="transcript" aria-label="Nachrichten im aktuellen Gespräch">{messages.map((m,i)=><article key={m.id||i}>
       <header>{m.role==='assistant'?'CORE':'Du'}<span>
       {m.role==='assistant'&&<button className="icon-button" aria-label="Vorlesen" disabled={busy} onClick={()=>speak(m.content)}><AudioLines size={14}/></button>}
       <button className="icon-button" aria-label="Nachricht kopieren" onClick={()=>void navigator.clipboard.writeText(m.content).then(()=>setCopied(i)).catch(report)}>{copied===i?'Kopiert':<Copy size={14}/>}</button></span></header>
@@ -73,16 +78,16 @@ export function History({chats,id,messages,newChat,open,refresh,report,speak,bus
     </article>)}</section>}
   </>
 }
-export function Settings({profile,config,save}:{profile:Profile;config?:Config;save:(next:Profile)=>Promise<void>}) {
+export function Settings({profile,config,save,localMode=false}:{profile:Profile;config?:Config;save:(next:Profile)=>Promise<void>;localMode?:boolean}) {
   const [draft,setDraft]=useState(profile)
   useEffect(()=>setDraft(profile),[profile])
   return <form className="fields" onSubmit={e=>{e.preventDefault();void save(draft)}}>
     <label>Antwortsprache<select value={draft.language} onChange={e=>setDraft({...draft,language:e.target.value})}>
       <option value="auto">Automatisch</option><option value="de">Deutsch</option><option value="en">English</option>
     </select></label>
-    <label>Stimme<select value={draft.voice} onChange={e=>setDraft({...draft,voice:e.target.value})}>
+    {!localMode&&<label>Stimme<select value={draft.voice} onChange={e=>setDraft({...draft,voice:e.target.value})}>
       <option value="">Standardstimme</option>{config?.voices.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
-    </select></label>
+    </select></label>}
     <label>Lautstärke · {Math.round(draft.volume*100)} %<input type="range" min={0} max={1} step={.01} value={draft.volume} onChange={e=>setDraft({...draft,volume:Number(e.target.value)})}/></label>
     <label className="check"><input type="checkbox" checked={draft.speech} onChange={e=>setDraft({...draft,speech:e.target.checked})}/> Antworten automatisch vorlesen</label>
     {!config?.speech&&<p className="muted">Sprachausgabe erfordert eine Fish Audio-Konfiguration.</p>}

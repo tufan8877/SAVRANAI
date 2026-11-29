@@ -62,12 +62,19 @@ function Assistant(){
   const [session,setSession]=useState<Session|null>(null)
   const [recovery,setRecovery]=useState(false)
   const [config,setConfig]=useState<Config>()
+  const windowsSpeech=(window as Window & {coreDesktop?:{windowsSpeech?:(action:Record<string,string|number>)=>Promise<unknown>}}).coreDesktop?.windowsSpeech
+  const [windowsVoices,setWindowsVoices]=useState<{name:string;language:string}[]>([])
+  const [windowsVoice,setWindowsVoice]=useState(()=>localStorage.getItem('core.windows.voice')||'')
+  const [windowsRate,setWindowsRate]=useState(()=>Number(localStorage.getItem('core.windows.rate')||0))
+  useEffect(()=>{if(windowsSpeech)void windowsSpeech({kind:'voices'}).then(v=>{if(Array.isArray(v))setWindowsVoices(v)}).catch(()=>{})},[windowsSpeech])
   const [profile,setProfile]=useState<Profile>(defaults)
   const [chats,setChats]=useState<Chat[]>([])
   const [messages,setMessages]=useState<Message[]>([])
   const [current,setCurrent]=useState<string>()
   const [businessOpen,setBusinessOpen]=useState(false)
   const [panel,setPanel]=useState<Panel>(null)
+  const [settingsTab,setSettingsTab]=useState('general')
+  useEffect(()=>{const bridge=(window as Window & {coreDesktop?:{keys?:(action:{kind:string})=>Promise<KeyStatus>}}).coreDesktop?.keys;if(bridge)void bridge({kind:'status'}).then(s=>{if(!s.providers.some(p=>p.provider==='groq'&&p.configured)){setSettingsTab('api');setPanel('settings')}}).catch(()=>{})},[])
   const [input,setInput]=useState('')
   const [notice,setNotice]=useState('')
   const [phase,setPhase]=useState<CoreState>('STANDBY')
@@ -195,16 +202,29 @@ function Assistant(){
   function reset(){
     stopAssistant()
     if('speechSynthesis' in window)window.speechSynthesis.cancel()
-    sequence.current++;abort.current?.abort();engine.current.stopSpeech();engine.current.finishRecording(false)
+    sequence.current++;abort.current?.abort();engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});engine.current.finishRecording(false)
     setCurrent(undefined);setMessages([]);setInput('');setNotice('');setPhase('STANDBY')
+  }
+  function changeLocalChat(id:string,title?:string){
+    try{
+      const stored=JSON.parse(localStorage.getItem(localKey)||'{}');
+      const entries=stored.entries||{};
+      const next=title===undefined?chats.filter(c=>c.id!==id):chats.map(c=>c.id===id?{...c,title}:c);
+      if(title===undefined)delete entries[id];
+      const active=title===undefined&&current===id;
+      localStorage.setItem(localKey,JSON.stringify({...stored,chats:next,entries,current:active?undefined:current}));
+      if(active)reset();
+      setChats(next);
+    }catch(error){report(error)}
   }
   async function openChat(id:string){
     stopAssistant()
-    if(desktopLocal){sequence.current++;abort.current?.abort();engine.current.stopSpeech();try{const stored=JSON.parse(localStorage.getItem(localKey)||'{}');setMessages(stored.entries?.[id]||[]);setCurrent(id);setInput('');setPhase('STANDBY')}catch(error){report(error)}return}
+    if(desktopLocal){sequence.current++;abort.current?.abort();engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});try{const stored=JSON.parse(localStorage.getItem(localKey)||'{}');setMessages(stored.entries?.[id]||[]);setCurrent(id);setInput('');setPhase('STANDBY')}catch(error){report(error)}return}
     if(!db||!uid)return
     const client=db
     const ticket=++sequence.current
     engine.current.stopSpeech()
+    if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{})
     setNotice('');setPhase('PROCESSING')
     try{
       const all:Message[]=[]
@@ -235,6 +255,7 @@ function Assistant(){
         await consumeChat(response,piece=>{answer+=piece})
         if(!answer.trim())throw new Error('Keine Textantwort erhalten.')
       }
+      if(windowsSpeech&&kind!=='tone'){stage='Windows-Sprachausgabe';await windowsSpeech({kind:'speak',text:answer,voice:windowsVoice,language:profile.language,rate:windowsRate,volume:profile.volume*100});setDiagnostic('Windows-Sprachausgabe beendet. Hast du etwas gehört?');return}
       stage=kind==='tone'?'Lokaler Testton':'Fish Audio'
       let bytes:Uint8Array
       if(kind==='tone'){
@@ -256,18 +277,27 @@ function Assistant(){
   }
   async function speak(text:string,ticket=++sequence.current){
     if(ticket!==sequence.current)return
+    text=text.replace(/\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$/g,' Die Formel steht im Chat. ').replace(/\\\([\s\S]*?\\\)|(?<!\$)\$[^$\n]+\$(?!\$)/g,' (siehe Chat) ').replace(/^\s*\|.*\|\s*$/gm,'').replace(/^\s*[-:| ]{3,}\s*$/gm,'').replace(/\\(?:frac|dfrac|tfrac|sqrt|dot|mathrm|text|left|right|cdot|times|div|pi|alpha|beta|rho|Delta)\b[^\n]*/g,' Die mathematische Darstellung steht im Chat. ')
+    text=text.split(/\n\s*(?:\*\*)?Quellen(?:\*\*)?:/i)[0].replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/g,'$1').replace(/https?:\/\/[^\s]+/g,'').replace(/^\s{0,3}#{1,6}\s+/gm,'').replace(/\*\*|__|\x60/g,'').replace(/^\s*[-*•]\s+/gm,'').replace(/\bz\s*\.\s*b\s*\./gi,'zum Beispiel').replace(/\bbzw\./gi,'beziehungsweise').replace(/\bca\./gi,'ungefähr').replace(/\bd\s*\.\s*h\s*\./gi,'das heißt').replace(/\busw\./gi,'und so weiter').replace(/\bm³\s*\/\s*h\b/g,'Kubikmeter pro Stunde').replace(/\bkWh\b/g,'Kilowattstunden').replace(/\bkW\b/g,'Kilowatt').replace(/\bhPa\b/g,'Hektopascal').replace(/°\s*C/g,' Grad Celsius').replace(/€/g,' Euro').replace(/%/g,' Prozent').replace(/(\d)\s*[×*]\s*(?=\d)/g,'$1 mal ').replace(/(\d)\s*[÷/]\s*(?=\d)/g,'$1 geteilt durch ').replace(/(\d)\s*\+\s*(?=\d)/g,'$1 plus ').replace(/(\d)\s*[-−]\s*(?=\d)/g,'$1 minus ').replace(/\s*=\s*/g,' ergibt ').replace(/\s*\n+\s*/g,' ').replace(/[ \t]+/g,' ').trim()
+    if(!text)text='Die Antwort steht im Chat.'
     engine.current.stopSpeech()
     setNotice('');setPhase('PROCESSING')
     try {
+      if(windowsSpeech){
+        setPhase('SPEAKING')
+        await windowsSpeech({kind:'speak',text:text.slice(0,12000),voice:windowsVoice,language:profile.language,rate:windowsRate,volume:profile.volume*100})
+        if(ticket===sequence.current)setPhase('STANDBY')
+        return
+      }
       if(!config?.speech)throw new Error('KI-Sprachausgabe nicht verfügbar.')
-      await engine.current.speak(signal=>api('speech',session,{method:'POST',signal,body:JSON.stringify({text,voice:profile.voice})}),profile.volume,()=>{
+      await engine.current.speak(signal=>api('speech',session,{method:'POST',signal,body:JSON.stringify({text,voice:profile.voice,natural:true})}),profile.volume,()=>{
         if(ticket===sequence.current)setPhase('SPEAKING')
       })
       if(ticket===sequence.current)setPhase('STANDBY')
     }catch(error){if(ticket===sequence.current){
-      if('speechSynthesis' in window){
+      if(!windowsSpeech&&'speechSynthesis' in window){
         setNotice('KI-Sprachausgabe fehlgeschlagen – Systemstimme wird versucht: '+(error instanceof Error?error.message:String(error)))
-        await new Promise<void>(resolve=>{const u=new SpeechSynthesisUtterance(text);u.lang=profile.language==='en'?'en-US':'de-DE';u.volume=Math.max(0,Math.min(1,profile.volume));const timer=setTimeout(()=>{window.speechSynthesis.cancel();resolve()},30000);u.onend=()=>{clearTimeout(timer);resolve()};u.onerror=()=>{clearTimeout(timer);setNotice('Auch die Ersatzstimme konnte nicht abgespielt werden.');resolve()};window.speechSynthesis.cancel();setPhase('SPEAKING');window.speechSynthesis.speak(u)})
+        await new Promise<void>(resolve=>{const u=new SpeechSynthesisUtterance(text);u.lang=profile.language==='en'?'en-US':'de-DE';u.rate=1.1;u.volume=Math.max(0,Math.min(1,profile.volume));const timer=setTimeout(()=>{window.speechSynthesis.cancel();resolve()},30000);u.onend=()=>{clearTimeout(timer);resolve()};u.onerror=()=>{clearTimeout(timer);setNotice('Auch die Ersatzstimme konnte nicht abgespielt werden.');resolve()};window.speechSynthesis.cancel();setPhase('SPEAKING');window.speechSynthesis.speak(u)})
       }else setNotice('Sprachausgabe fehlgeschlagen: '+(error instanceof Error?error.message:String(error)))
       if(ticket===sequence.current)setPhase('STANDBY')
     }}
@@ -285,7 +315,7 @@ function Assistant(){
       const controller=new AbortController()
       abort.current?.abort();abort.current=controller
       const active=()=>ticket===sequence.current&&!controller.signal.aborted
-      engine.current.stopSpeech();setPhase('PROCESSING');setInput('');setNotice('CORE Agent plant …')
+      engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setInput('');setNotice('CORE Agent plant …')
       const log:string[]=[]
       try{
         const ask=async(text:string)=>{
@@ -351,7 +381,7 @@ function Assistant(){
       const ticket=existingTicket??++sequence.current
       const controller=new AbortController()
       abort.current?.abort();abort.current=controller
-      engine.current.stopSpeech();setPhase('PROCESSING');setInput('');setNotice('Schritt 1 von 3: Daten auswählen')
+      engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setInput('');setNotice('Schritt 1 von 3: Daten auswählen')
       const active=()=>ticket===sequence.current&&!controller.signal.aborted
       try{
         let source:string
@@ -396,7 +426,7 @@ function Assistant(){
       const ticket=existingTicket??++sequence.current
       const controller=new AbortController()
       abort.current?.abort();abort.current=controller
-      engine.current.stopSpeech();setPhase('PROCESSING');setNotice('');setInput('')
+      engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setNotice('');setInput('')
       try{
         const result=await local.mail(mailDraft?{kind:'draft',text:mailDraft[1]}:{kind:'read'})
         if(ticket!==sequence.current||!result)return
@@ -425,7 +455,7 @@ function Assistant(){
       const ticket=existingTicket??++sequence.current
       const controller=new AbortController()
       abort.current?.abort();abort.current=controller
-      engine.current.stopSpeech();setPhase('PROCESSING');setNotice('');setInput('')
+      engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setNotice('');setInput('')
       try{
         const result=await local.files(fileAction)
         if(ticket!==sequence.current||!result)return
@@ -452,7 +482,7 @@ function Assistant(){
       if(!local?.control){setNotice('CORE UI Automation benötigt die aktuelle Windows-Desktopversion.');setPhase('STANDBY');return}
       const action:Record<string,string>=inspectUI?{kind:'uia-inspect'}:{kind:'uia-invoke',name:invokeUI![1]}
       const ticket=existingTicket??++sequence.current
-      engine.current.stopSpeech();setPhase('PROCESSING');setInput('');setNotice('')
+      engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setInput('');setNotice('')
       try{
         const result=await local.control(action)
         if(ticket!==sequence.current)return
@@ -472,7 +502,7 @@ function Assistant(){
       const operations:Record<string,string>={'schließe':'close','minimiere':'minimize','maximiere':'maximize'}
       const action:Record<string,string>=typeText?{kind:'type',text:typeText[1]}:{kind:'window',operation:switchWindow?'switch':operations[windowCommand![1]]}
       const ticket=existingTicket??++sequence.current
-      engine.current.stopSpeech();setPhase('PROCESSING');setInput('');setNotice('')
+      engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setInput('');setNotice('')
       try{
         const answer=await local.control(action)
         if(ticket!==sequence.current)return
@@ -491,7 +521,7 @@ function Assistant(){
     if(action){
       if(!local?.control){setNotice('CORE Control benötigt die aktuelle Windows-Desktopversion.');setPhase('STANDBY');return}
       const ticket=existingTicket??++sequence.current
-      engine.current.stopSpeech();setPhase('PROCESSING');setNotice('');setInput('')
+      engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setNotice('');setInput('')
       try{
         const answer=await local.control(action)
         if(ticket!==sequence.current)return
@@ -508,7 +538,7 @@ function Assistant(){
       const ticket=existingTicket??++sequence.current
       const controller=new AbortController()
       abort.current?.abort();abort.current=controller
-      engine.current.stopSpeech();setPhase('PROCESSING');setNotice('');setInput('')
+      engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setNotice('');setInput('')
       try{
         const encoded=await local.vision()
         if(ticket!==sequence.current||!encoded)return
@@ -541,7 +571,7 @@ function Assistant(){
     const registered=clean.match(/^(?:öffne|starte)\s+(?:(?:bitte|das programm|die app)\s+)?(.{1,120}?)[.!?]?$/i)
     if(registered&&local?.control&&!/\b(?:und|danach|anschließend)\b/i.test(registered[1])){
       const ticket=existingTicket??++sequence.current
-      engine.current.stopSpeech();setPhase('PROCESSING');setInput('');setNotice('')
+      engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});setPhase('PROCESSING');setInput('');setNotice('')
       try{
         const answer=await local.control({kind:'registered-app',query:registered[1]})
         if(ticket!==sequence.current)return
@@ -628,6 +658,7 @@ function Assistant(){
       let active=true,stream:MediaStream|undefined,ctx:AudioContext|undefined,source:MediaStreamAudioSourceNode|undefined,silent:GainNode|undefined,rec:MediaRecorder|undefined,timer:ReturnType<typeof setInterval>|undefined
       const controller=new AbortController()
       let commandTimeout:ReturnType<typeof setTimeout>|undefined
+      let captureDeadline=0
       setRecognitionReady(false)
       void (async()=>{
         try{
@@ -646,7 +677,7 @@ function Assistant(){
           const samples=new Float32Array(1024)
           let started=0,lastVoice=0,pending=false,failures=0,lastMeter=0
           setRecognitionReady(true)
-          if(commandCapture){setVoiceTrace('Ich höre zu – Whisper bereit');commandTimeout=setTimeout(()=>{if(active&&!rec&&!pending){followupUntil.current=0;setAwaitingCommand(false);setPhase('ERROR')}},30000)}
+          if(commandCapture){setVoiceTrace('Ich höre zu – Whisper bereit');captureDeadline=Date.now()+30000;commandTimeout=setInterval(()=>{if(active&&!rec&&!pending&&Date.now()>=captureDeadline){followupUntil.current=0;setAwaitingCommand(false);setPhase(old=>old==='ERROR'?'STANDBY':'ERROR')}},500)}
           timer=setInterval(()=>{
             if(!active||pending)return
             analyser.getFloatTimeDomainData(samples)
@@ -658,21 +689,20 @@ function Assistant(){
             setRecognitionReady(true)
             if(loud)lastVoice=now
             if(!rec&&loud){
-              clearTimeout(commandTimeout)
               const chunks:Blob[]=[]
-              const recorder=new MediaRecorder(stream!,{mimeType:'audio/webm;codecs=opus'})
+              const recorder=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?new MediaRecorder(stream!,{mimeType:'audio/webm;codecs=opus'}):new MediaRecorder(stream!)
               rec=recorder;started=now;setVoiceTrace('Sprache erkannt – Aufnahme läuft')
               recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
               recorder.onstop=()=>{
                 rec=undefined
                 if(!active)return
                 const blob=new Blob(chunks,{type:recorder.mimeType})
-                if(blob.size<1000){setVoiceTrace('Aufnahme zu kurz: '+blob.size+' Bytes');return}
+                if(blob.size<1000){setVoiceTrace('Aufnahme zu kurz – bitte erneut sprechen');return}
                 pending=true;setVoiceTrace('Aufnahme: '+blob.size+' Bytes – Transkription läuft')
                 void api('transcribe?language='+(profile.language==='en'?'en':'de'),session,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/octet-stream'},body:blob}).then(r=>r.json()).then(({text})=>{
                   if(!active)return
                   failures=0
-                  if(typeof text==='string'&&text.trim()){setVoiceTrace('Erkannt: '+text.trim());if(commandCapture){followupUntil.current=0;setAwaitingCommand(false);void send(text.trim(),undefined,true)}else latestVoice.current(text.trim());lastMeter=Date.now()+5000}else{setVoiceTrace('Transkription leer');lastMeter=Date.now()+5000}
+                  if(typeof text==='string'&&text.trim()){setVoiceTrace('Erkannt: '+text.trim());if(commandCapture){followupUntil.current=0;setAwaitingCommand(false);if(/^(?:stopp|stop|schlafmodus|ruhe)[.!]?$/i.test(text.trim()))stopAssistant();else void send(text.trim(),undefined,true)}else latestVoice.current(text.trim());lastMeter=Date.now()+5000}else{setVoiceTrace('Transkription leer');lastMeter=Date.now()+5000}
                 }).catch(error=>{if(active){setNotice('Desktop-Spracherkennung: '+messageFor(error));setVoiceTrace('Transkription fehlgeschlagen: '+messageFor(error));lastMeter=Date.now()+10000;if(++failures>=3)setHandsFree(false)}}).finally(()=>{pending=false})
               }
               try{recorder.start()}catch(error){rec=undefined;setNotice('Aufnahme fehlgeschlagen: '+messageFor(error));setHandsFree(false)}
@@ -680,7 +710,7 @@ function Assistant(){
           },40)
         }catch(error){if(active){setNotice('Desktop-Mikrofon: '+messageFor(error));setHandsFree(false)}}
       })()
-      return ()=>{active=false;controller.abort();clearTimeout(commandTimeout);clearInterval(timer);if(rec?.state==='recording')rec.stop();source?.disconnect();silent?.disconnect();stream?.getTracks().forEach(t=>t.stop());if(ctx&&ctx.state!=='closed')void ctx.close().catch(()=>{});setRecognitionReady(false)}
+      return ()=>{active=false;controller.abort();clearInterval(commandTimeout);clearInterval(timer);if(rec?.state==='recording')rec.stop();source?.disconnect();silent?.disconnect();stream?.getTracks().forEach(t=>t.stop());if(ctx&&ctx.state!=='closed')void ctx.close().catch(()=>{});setRecognitionReady(false)}
     }
     const browser=window as unknown as {SpeechRecognition?:new()=>Recognition;webkitSpeechRecognition?:new()=>Recognition}
     const Constructor=browser.SpeechRecognition||browser.webkitSpeechRecognition
@@ -755,7 +785,7 @@ function Assistant(){
   }
   function interrupt(){
     stopAssistant()
-    sequence.current++;abort.current?.abort();engine.current.stopSpeech();engine.current.finishRecording(false);setPhase('STANDBY')
+    sequence.current++;abort.current?.abort();engine.current.stopSpeech();if(windowsSpeech)void windowsSpeech({kind:'stop'}).catch(()=>{});engine.current.finishRecording(false);setPhase('STANDBY')
   }
   async function save(next:Profile){
     if(guest){setProfile(next);setSaved(true);return}
@@ -847,9 +877,14 @@ function Assistant(){
     {installHelp&&<div className="install-help" role="status"><strong>CORE installieren</strong><div style={{display:"flex",flexDirection:"column",gap:10,marginTop:10}}><a href="https://github.com/tufan8877/SAVRANAI/releases/download/desktop-v1/CORE-Windows-x64.exe" style={{color:"#efae5d"}}>Windows (64-Bit) herunterladen {desktopVersion?'· v'+desktopVersion:''}</a><span>Die Webversion bleibt auf allen Geräten im Browser verfügbar.</span><button className="action-btn" onClick={()=>setInstallHelp(false)}>Schließen</button></div></div>}
     {businessOpen&&<SidePanel title="Business-Arbeitsbereich" close={()=>setBusinessOpen(false)}><div className="fields"><p className="muted">CORE für Unternehmen. Chat und Entwürfe sind verfügbar. Die folgenden Verwaltungsmodule befinden sich in Planung.</p>{businessModules.map(({icon:Icon,label,description})=><div key={label} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 0",borderBottom:"1px solid rgba(239,174,93,.2)"}}><Icon size={20}/><div style={{flex:1}}><strong>{label}</strong><p className="muted">{description}</p></div><small>Geplant</small></div>)}</div></SidePanel>}
     {panel&&<SidePanel title={titles[panel]} close={close}>
-      {panel==='history'&&(guest||session&&!recovery?<History localMode={desktopLocal} guest={guest&&!desktopLocal} chats={chats} id={current} messages={messages} newChat={()=>{reset();close()}} open={id=>void openChat(id)} refresh={refresh} report={report} speak={text=>void speak(text)} busy={busy}/>:authMode&&<button className="action-btn" onClick={()=>setPanel('profile')}>Anmelden</button>)}
-      {panel==='settings'&&<><Settings profile={profile} config={config} save={save}/><section style={{padding:16,display:'grid',gap:10}}><h3>Sprachdiagnose</h3><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('tone')}>1. Testton abspielen</button><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('fish')}>2. Fish Audio testen</button><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('assistant')}>3. Groq + Sprachausgabe testen</button><p role="status" style={{overflowWrap:'anywhere'}}>{diagnostic}</p><p>Für den Mikrofontest anschließend den Sprachmodus starten und eine Frage stellen.</p></section></>}
-      {panel==='memory'&&(!session||recovery?<button className="action-btn" onClick={()=>setPanel('profile')}>Anmelden</button>:<Memories userId={session.user.id} profile={profile} save={save} report={report}/>)}
+      {panel==='history'&&(guest||session&&!recovery?<History openSettings={()=>setPanel('settings')} localChange={changeLocalChat} localMode={desktopLocal} guest={guest&&!desktopLocal} chats={chats} id={current} messages={messages} newChat={()=>{reset();close()}} open={id=>void openChat(id)} refresh={refresh} report={report} speak={text=>void speak(text)} busy={busy}/>:authMode&&<button className="action-btn" onClick={()=>setPanel('profile')}>Anmelden</button>)}
+      {panel==='settings'&&<div className="settings-layout"><nav className="settings-nav">{[['general','Allgemein','⚙'],['ai','KI-Modelle','◈'],['voice','Sprache','≋'],['api','API-Schlüssel','⚿'],['privacy','Datenschutz','◇']].map(([key,label,symbol])=><button key={key} className={settingsTab===key?'active':''} onClick={()=>setSettingsTab(key)}><span aria-hidden="true">{symbol}</span>{label}</button>)}</nav><div className="settings-content">
+      {settingsTab==='general'&&<><h3>Allgemein</h3><Settings localMode={Boolean(windowsSpeech)} profile={profile} config={config} save={save}/></>}
+      {settingsTab==='ai'&&<><h3>KI-Modelle</h3><p>Groq – Standardmodell</p><p>Gemini – optionales Ersatzmodell</p><p className="muted">Weitere Anbieter sind noch nicht integriert.</p></>}
+      {settingsTab==='voice'&&<>{windowsSpeech&&<section style={{padding:16,display:'grid',gap:10}}><h3>Windows-Sprachausgabe</h3><label>Stimme<select value={windowsVoice} onChange={e=>{setWindowsVoice(e.target.value);localStorage.setItem('core.windows.voice',e.target.value)}}><option value="">Automatisch nach Sprache</option>{windowsVoices.map(v=><option key={v.name} value={v.name}>{v.name} ({v.language})</option>)}</select></label><label>Sprechgeschwindigkeit <input type="range" min={-5} max={5} value={windowsRate} onChange={e=>{setWindowsRate(Number(e.target.value));localStorage.setItem('core.windows.rate',e.target.value)}}/></label></section>}<section style={{padding:16,display:'grid',gap:10}}><h3>Sprachdiagnose</h3><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('tone')}>1. Testton abspielen</button><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('fish')}>2. {windowsSpeech?'Windows-Stimme':'Fish Audio'} testen</button><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('assistant')}>3. Groq + Sprachausgabe testen</button><p role="status" style={{overflowWrap:'anywhere'}}>{diagnostic}</p><p>Für den Mikrofontest anschließend den Sprachmodus starten und eine Frage stellen.</p></section></>}
+      {settingsTab==='api'&&<><h3>API-Verbindungen</h3><ProviderSettings onChange={()=>{void fetch('/api/config').then(r=>r.json()).then(setConfig).catch(()=>{})}}/></>}
+      {settingsTab==='privacy'&&<><h3>Datenschutz</h3><p>Gespräche werden auf diesem PC gespeichert. API-Schlüssel werden verschlüsselt gespeichert.</p><button className="danger" disabled={busy} onClick={()=>{if(confirm('Alle lokal gespeicherten Gespräche löschen?')){try{const stored=JSON.parse(localStorage.getItem(localKey)||'{}');localStorage.setItem(localKey,JSON.stringify({...stored,chats:[],entries:{},current:undefined}));reset();setChats([])}catch(error){report(error)}}}}>Alle Gespräche löschen</button></>}
+      </div></div>}
       {panel==='integrations'&&<div className="fields"><p className="muted">Schnittstellen für zukünftige Versionen.</p><ul className="integrations">{config?.integrations.map(name=><li key={name}>{name}<small>Geplant</small></li>)}</ul></div>}
       {authMode&&panel==='profile'&&<Account session={session} profile={profile} save={save} report={report} recovery={recovery} config={config} onRecoveryDone={()=>setRecovery(false)}/>}
       {saved&&<p className="notice" role="status">Gespeichert.</p>}
@@ -859,6 +894,24 @@ function Assistant(){
 }
 
 function Impressum(){return <div style={{position:'fixed',inset:0,overflowY:'auto',background:'#080705',color:'#f1d2a5',fontFamily:'system-ui,sans-serif'}}><main style={{maxWidth:820,margin:'0 auto',padding:'40px 24px 64px',lineHeight:1.75}}><a href={new URLSearchParams(location.search).get("app")==="1"?"/?app=1":"/"} style={{color:'#efae5d',fontSize:14}}>Zurück</a><p style={{letterSpacing:3,fontSize:13,marginTop:32}}>INTEL AI CORE</p><h1>Impressum</h1><section><h2>Anbieter und Kontakt</h2><p>Name: Tufan<br/>E-Mail: <a style={{color:'#efae5d',overflowWrap:'anywhere'}} href="mailto:tufandonmezyurek@gmail.com">tufandonmezyurek@gmail.com</a><br/>Website: intelaicore.org</p></section><section><h2>Gegenstand des Angebots</h2><p>INTEL AI CORE wird als Webanwendung sowie als Desktop-Anwendung für Windows angeboten. INTEL AI CORE ist ein KI-gestützter digitaler Assistent zur Unterstützung bei allgemeinen und geschäftlichen Aufgaben. Einzelne Funktionen befinden sich in Entwicklung und Erprobung.</p></section><section><h2>Hinweise zur KI-Nutzung</h2><p>KI-generierte Antworten können unvollständig, fehlerhaft oder veraltet sein. Prüfe wichtige Informationen und Entwürfe vor ihrer Verwendung. Die Anwendung ersetzt keine individuelle medizinische, rechtliche, steuerliche oder sonstige fachliche Beratung.</p></section><section><h2>Haftung und Verfügbarkeit</h2><p>Eine durchgehende Verfügbarkeit und Fehlerfreiheit des Angebots kann nicht zugesichert werden. Es gelten die gesetzlichen Haftungsbestimmungen. Zwingende Verbraucherrechte bleiben unberührt.</p></section><section><h2>Externe Links</h2><p>Verlinkte Angebote Dritter liegen außerhalb unseres unmittelbaren Einflussbereichs. Hinweise auf rechtswidrige Inhalte können an die oben genannte Kontaktadresse gemeldet werden.</p></section><section><h2>Urheberrecht</h2><p>Für Inhalte, Gestaltung und Software gelten die jeweiligen gesetzlichen Schutzrechte und Lizenzbedingungen. Rechte Dritter bleiben unberührt.</p></section><section><h2>Hinweise zur Datenverarbeitung</h2><p>Zur Bereitstellung des Assistenten können Texte, Sprachdaten und freiwillig übermittelte Bilder an externe KI-Dienste wie Groq, ElevenLabs oder Fish Audio übertragen werden. Bitte übermittle keine Zugangsdaten oder vertraulichen Informationen ohne entsprechende Berechtigung. Diese allgemeinen Hinweise ersetzen keine vollständige Datenschutzerklärung.</p></section></main></div>}
+
+type KeyStatus={test?:{ok:boolean;status:number};available:boolean;providers:{provider:string;configured:boolean}[]}
+function ProviderSettings({onChange}:{onChange:()=>void}){
+ const bridge=(window as Window & {coreDesktop?:{keys?:(action:{kind:string;provider?:string;key?:string})=>Promise<KeyStatus>}}).coreDesktop?.keys
+ const [status,setStatus]=useState<KeyStatus>()
+ const [values,setValues]=useState<Record<string,string>>({})
+ const [error,setError]=useState('')
+ const [busy,setBusy]=useState(false)
+ useEffect(()=>{if(bridge)void bridge({kind:'status'}).then(s=>{setStatus(s)}).catch(()=>setError('Schlüsselspeicher nicht verfügbar.'))},[bridge])
+ 
+ async function change(provider:string,kind:'save'|'remove'|'test'){
+  if(!bridge)return;setBusy(true);setError('')
+  try{const result=await bridge({kind,provider,...(kind==='save'?{key:values[provider]||''}:{})});setStatus(result);if(kind!=='test')onChange();if(result.test)setError(result.test.ok?'Verbindung erfolgreich.':'Verbindung fehlgeschlagen: HTTP '+result.test.status);setValues(v=>({...v,[provider]:''}))}catch{setError('Schlüssel konnte nicht gespeichert oder entfernt werden.')}finally{setBusy(false)}
+ }
+ if(!bridge)return <p>API-Verwaltung ist nur in der BYOK-Desktopversion verfügbar.</p>
+ return <div className="provider-settings"><p>Schlüssel werden verschlüsselt auf diesem PC gespeichert. Anbieter können Kosten berechnen.</p>{['groq','gemini','tavily'].map(provider=><section key={provider} style={{border:'1px solid #493521',padding:16,borderRadius:10,display:'grid',gap:8}}><strong>{provider} {provider==='groq'?'(erforderlich)':provider==='gemini'?'(optional, Ersatzmodell)':'(optional, Internetrecherche)'}</strong><span>{status?.providers.find(p=>p.provider===provider)?.configured?'Gespeichert':'Nicht eingerichtet'}</span><input className="provider-key-input" placeholder="API-Schlüssel eingeben" type="password" autoComplete="off" aria-label={provider+' API-Schlüssel'} value={values[provider]||''} onChange={e=>setValues(v=>({...v,[provider]:e.target.value}))}/><button className="action-btn" disabled={busy||!status?.available||!values[provider]} onClick={()=>void change(provider,'save')}>Speichern</button><button className="action-btn" disabled={busy||!status?.providers.find(p=>p.provider===provider)?.configured} onClick={()=>void change(provider,'test')}>Verbindung testen{provider==='tavily'?' (1 Suchanfrage)':''}</button><button className="action-btn" disabled={busy||!status?.providers.find(p=>p.provider===provider)?.configured} onClick={()=>void change(provider,'remove')}>Entfernen</button></section>)}<p role="status">{error}</p></div>
+}
+
 function App(){
  const desktopVersion=useDesktopRelease()
  const [assistant,setAssistant]=useState(()=>new URLSearchParams(location.search).get('app')==='1'||matchMedia('(display-mode: standalone)').matches)
@@ -876,4 +929,4 @@ function App(){
 }
 function LandingOrb(){const level=useRef(0);return <Orb mode="STANDBY" level={level} reduced={true}/>}
 createRoot(document.getElementById('root')!).render(<App/>)
-if(import.meta.env.PROD&&'serviceWorker' in navigator)window.addEventListener('load',()=>void navigator.serviceWorker.register('/sw.js').catch(()=>undefined))
+if(import.meta.env.PROD&&!(window as Window & {coreDesktop?:unknown}).coreDesktop&&'serviceWorker' in navigator)window.addEventListener('load',()=>void navigator.serviceWorker.register('/sw.js').catch(()=>undefined))
