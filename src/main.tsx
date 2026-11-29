@@ -62,6 +62,8 @@ function Assistant(){
   const localSnapshot=useRef<Record<string,any>>({})
   useEffect(()=>historyBridge?.onOpenSettings?.(()=>setPanel('settings')), [historyBridge])
   const [localReady,setLocalReady]=useState(false)
+  const [localMemories,setLocalMemories]=useState<string[]>([])
+  const [memoryDraft,setMemoryDraft]=useState('')
   const [session,setSession]=useState<Session|null>(null)
   const [recovery,setRecovery]=useState(false)
   const [config,setConfig]=useState<Config>()
@@ -127,7 +129,7 @@ function Assistant(){
     abort.current?.abort()
     engine.current.dispose()
     setPhase('STANDBY');setMessages([]);setCurrent(undefined);setChats([]);setProfile(defaults);setNotice('');setInput('')
-    if(desktopLocal){let active=true;void (async()=>{try{const stored=historyBridge?.historyLoad?await historyBridge.historyLoad():JSON.parse(localStorage.getItem(localKey)||'{}');if(!active)return;localSnapshot.current=stored as Record<string,any>;const s=localSnapshot.current;setProfile({...defaults,...s.profile});setChats(s.chats||[]);setCurrent(s.current);setMessages(s.entries?.[s.current]||[]);setLocalReady(true)}catch(error){if(active)report(error)}})();return ()=>{active=false}}
+    if(desktopLocal){let active=true;void (async()=>{try{const stored=historyBridge?.historyLoad?await historyBridge.historyLoad():JSON.parse(localStorage.getItem(localKey)||'{}');if(!active)return;localSnapshot.current=stored as Record<string,any>;const s=localSnapshot.current;setLocalMemories(Array.isArray(s.memories)?s.memories.filter((m:unknown)=>typeof m==='string').slice(0,100):[]);setProfile({...defaults,...s.profile});setChats(s.chats||[]);setCurrent(s.current);setMessages(s.entries?.[s.current]||[]);setLocalReady(true)}catch(error){if(active)report(error)}})();return ()=>{active=false}}
     if(!uid||!db)return
     let active=true
     const client=db
@@ -141,8 +143,8 @@ function Assistant(){
   },[uid,refresh,report])
   useEffect(()=>{
     if(!desktopLocal||!localReady)return
-    try{const stored=localSnapshot.current;const entries=stored.entries||{};if(messages.length&&!current){setCurrent(crypto.randomUUID());return}let next=chats;if(current&&messages.length){entries[current]=messages;if(!chats.some(c=>c.id===current)){next=[{id:current,title:messages[0].content.slice(0,100),updated_at:new Date().toISOString()},...chats];setChats(next)}}const snapshot={profile,chats:next,current,entries};localSnapshot.current=snapshot;if(historyBridge?.historySave)void historyBridge.historySave(snapshot).catch(report);else localStorage.setItem(localKey,JSON.stringify(snapshot))}catch(error){report(error)}
-  },[desktopLocal,localReady,current,messages,chats,profile,report])
+    try{const stored=localSnapshot.current;const entries=stored.entries||{};if(messages.length&&!current){setCurrent(crypto.randomUUID());return}let next=chats;if(current&&messages.length){entries[current]=messages;if(!chats.some(c=>c.id===current)){next=[{id:current,title:messages[0].content.slice(0,100),updated_at:new Date().toISOString()},...chats];setChats(next)}}const snapshot={profile,chats:next,current,entries,memories:localMemories};localSnapshot.current=snapshot;if(historyBridge?.historySave)void historyBridge.historySave(snapshot).catch(report);else localStorage.setItem(localKey,JSON.stringify(snapshot))}catch(error){report(error)}
+  },[desktopLocal,localReady,current,messages,chats,profile,localMemories,report])
   useEffect(()=>{
     const update=()=>setOnline(navigator.onLine)
     const mq=matchMedia('(prefers-reduced-motion: reduce)')
@@ -562,7 +564,8 @@ function Assistant(){
     abort.current?.abort();abort.current=controller
     setNotice('');setPhase('PROCESSING');setInput('')
     const previous=messages
-    const body=guest?{text:clean,language:profile.language,history:previous.slice(-4)
+    const memoryContext=desktopLocal&&profile.memory_enabled?localMemories.filter(note=>clean.toLowerCase().split(/\W+/).some(word=>word.length>3&&note.toLowerCase().includes(word))).slice(0,3):[]
+    const body=guest?{text:clean,language:profile.language,memories:memoryContext,history:previous.slice(-4)
       .filter(message=>message.content.length>0)
       .map(({role,content})=>({role,content:content.slice(0,2000)}))}:{conversationId:current,text:clean}
     const user:Message={role:'user',content:clean}
@@ -818,7 +821,7 @@ function Assistant(){
       <div>
         <button title="Neuer Chat" aria-label="Neuer Chat" disabled={busy} onClick={reset}><Plus size={20}/></button>
         <button title="Gesprächsverlauf" aria-label="Gesprächsverlauf" aria-pressed={panel==='history'} onClick={()=>switchPanel('history')}><HistoryIcon size={19}/></button>
-        {authMode&&<button title="Langzeitgedächtnis" aria-label="Langzeitgedächtnis" aria-pressed={panel==='memory'} onClick={()=>switchPanel('memory')}><BrainCircuit size={19}/></button>}
+        {(authMode||desktopLocal)&&<button title="Langzeitgedächtnis" aria-label="Langzeitgedächtnis" aria-pressed={panel==='memory'} onClick={()=>switchPanel('memory')}><BrainCircuit size={19}/></button>}
         <button title="Integrationen" aria-label="Integrationen" aria-pressed={panel==='integrations'} onClick={()=>switchPanel('integrations')}><Workflow size={19}/></button>
       </div>
       <button title="Einstellungen" aria-label="Einstellungen" aria-pressed={panel==='settings'} onClick={()=>switchPanel('settings')}><Settings2 size={19}/></button>
@@ -852,7 +855,8 @@ function Assistant(){
     {panel&&<SidePanel title={titles[panel]} close={close}>
       {panel==='history'&&(guest||session&&!recovery?<History localMode={desktopLocal} guest={guest&&!desktopLocal} chats={chats} id={current} messages={messages} newChat={()=>{reset();close()}} open={id=>void openChat(id)} refresh={refresh} report={report} speak={text=>void speak(text)} busy={busy}/>:authMode&&<button className="action-btn" onClick={()=>setPanel('profile')}>Anmelden</button>)}
       {panel==='settings'&&<><Settings profile={profile} config={config} save={save}/><section style={{padding:16,display:'grid',gap:10}}><h3>Sprachdiagnose</h3><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('tone')}>1. Testton abspielen</button><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('fish')}>2. Fish Audio testen</button><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('assistant')}>3. Groq + Sprachausgabe testen</button><p role="status" style={{overflowWrap:'anywhere'}}>{diagnostic}</p><p>Für den Mikrofontest anschließend den Sprachmodus starten und eine Frage stellen.</p></section></>}
-      {panel==='memory'&&(!session||recovery?<button className="action-btn" onClick={()=>setPanel('profile')}>Anmelden</button>:<Memories userId={session.user.id} profile={profile} save={save} report={report}/>)}
+      {panel==='memory'&&desktopLocal&&<div className="fields"><label className="check"><input type="checkbox" checked={profile.memory_enabled} onChange={e=>void save({...profile,memory_enabled:e.target.checked})}/> Erinnerungen bei KI-Anfragen verwenden</label><p className="muted">Notizen bleiben lokal gespeichert. Bei aktivierter Funktion können relevante Notizen an den KI-Anbieter übertragen werden. Keine Passwörter speichern.</p><form className="fields" onSubmit={e=>{e.preventDefault();if(memoryDraft.trim()&&localMemories.length<100){setLocalMemories(prev=>[...prev,memoryDraft.trim()]);setMemoryDraft('')}}}><textarea aria-label="Neue Erinnerung" maxLength={1000} value={memoryDraft} onChange={e=>setMemoryDraft(e.target.value)}/><button className="action-btn" disabled={!memoryDraft.trim()||localMemories.length>=100}>Erinnerung speichern</button></form>{localMemories.map((note,i)=><article className="memory-row" key={i}><p>{note}</p><button type="button" onClick={()=>{if(confirm('Erinnerung löschen?'))setLocalMemories(prev=>prev.filter((_,j)=>j!==i))}}>Löschen</button></article>)}</div>}
+       {panel==='memory'&&!desktopLocal&&(!session||recovery?<button className="action-btn" onClick={()=>setPanel('profile')}>Anmelden</button>:<Memories userId={session.user.id} profile={profile} save={save} report={report}/>)}
       {panel==='integrations'&&<div className="fields"><p className="muted">Schnittstellen für zukünftige Versionen.</p><ul className="integrations">{config?.integrations.map(name=><li key={name}>{name}<small>Geplant</small></li>)}</ul></div>}
       {authMode&&panel==='profile'&&<Account session={session} profile={profile} save={save} report={report} recovery={recovery} config={config} onRecoveryDone={()=>setRecovery(false)}/>}
       {saved&&<p className="notice" role="status">Gespeichert.</p>}
