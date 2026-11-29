@@ -7,12 +7,14 @@ const run=promisify(execFile);
 let localBusy=false;
 let url;
 const localBackend=require('./local-backend.cjs');
+const localSettings=require('./local-settings.cjs');
 const {randomBytes}=require('node:crypto');
 const trusted=u=>{try{return new URL(u).origin===url}catch{return false}};
 let win,tray,quitting=false;
 function show(){if(win&&!win.isDestroyed()){win.show();win.focus()}}
 function menu(){return Menu.buildFromTemplate([
  {label:'CORE öffnen',click:show},
+ {label:'API-Schlüssel konfigurieren',click:()=>{if(win&&!win.isDestroyed()){show();win.webContents.send('core:open-settings')}}},
  {label:'Beim Anmelden starten',type:'checkbox',checked:app.getLoginItemSettings().openAtLogin,click:item=>app.setLoginItemSettings({openAtLogin:item.checked})},
  {label:'CORE vollständig beenden',click:()=>app.quit()}
 ])}
@@ -41,6 +43,19 @@ else{
  const stopVoice=()=>{if(voiceProcess){voiceProcess.kill();voiceProcess=undefined}};
  app.on('before-quit',stopVoice);
  win.webContents.on('did-start-navigation',(_e,_u,_inPlace,isMainFrame)=>{if(isMainFrame)stopVoice()});
+ ipcMain.handle('core:settings-status',async(event)=>{
+ if(event.sender!==win.webContents||event.senderFrame?.parent!==null||!trusted(event.senderFrame.url))throw new Error('Nicht autorisiert');
+ const settings=await localSettings.load();
+ return Object.fromEntries(['GEMINI_API_KEY','GROQ_API_KEY','ELEVENLABS_API_KEY','ELEVENLABS_VOICE_ID','TAVILY_API_KEY'].map(k=>[k,Boolean(settings[k])]));
+ });
+ ipcMain.handle('core:settings-save',async(event,changes)=>{
+ if(event.sender!==win.webContents||event.senderFrame?.parent!==null||!trusted(event.senderFrame.url))throw new Error('Nicht autorisiert');
+ if(!changes||typeof changes!=='object'||Array.isArray(changes))throw new Error('Ungültige Einstellungen');
+ const result=await dialog.showMessageBox(win,{type:'question',title:'CORE Einstellungen',message:'API-Einstellungen lokal speichern?',detail:'Die Schlüssel werden verschlüsselt gespeichert. CORE muss anschließend vollständig neu gestartet werden.',buttons:['Abbrechen','Speichern'],defaultId:0,cancelId:0});
+ if(result.response!==1)return {saved:false};
+ await localSettings.save(changes);
+ return {saved:true,restartRequired:true};
+ });
  ipcMain.handle('core:native-voice',async(event,enabled)=>{
  if(event.sender!==win.webContents||event.senderFrame?.parent!==null||!trusted(event.senderFrame.url))throw new Error('Nicht autorisiert');
  stopVoice();if(enabled===false)return;
