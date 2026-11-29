@@ -8,7 +8,7 @@ async function start(){
  if(starting)return starting;
  starting=(async()=>{
  const settings=await load();
- for(const key of ['GEMINI_API_KEY','GROQ_API_KEY','ELEVENLABS_API_KEY','ELEVENLABS_VOICE_ID','TAVILY_API_KEY']){delete process.env[key];if(settings[key])process.env[key]=settings[key]}
+ for(const key of ['GEMINI_API_KEY','GROQ_API_KEY','ELEVENLABS_API_KEY','ELEVENLABS_VOICE_ID','TAVILY_API_KEY','CORE_ASSISTANT_NAME','CORE_PERSONALITY','CORE_GREETING']){delete process.env[key];if(settings[key])process.env[key]=settings[key]}
  process.env.AUTH_ENABLED='false';
  process.env.NODE_ENV='production';
  process.env.CORE_LOCAL='true';
