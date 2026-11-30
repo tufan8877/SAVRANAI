@@ -9,7 +9,7 @@
   },
   "build": {
     "appId": "org.intelaicore.desktop.alpha",
-    "productName": "Intel AI Core Alpha",
+    "productName": "LuposAI Alpha",
     "files": [
       "main.cjs",
       "preload.cjs",
