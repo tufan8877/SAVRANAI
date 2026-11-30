@@ -1,4 +1,4 @@
-name: CORE Windows Alpha
+name: LuposAI Windows Alpha
 on:
   push:
     branches: [local-first-v3]
@@ -34,8 +34,18 @@ jobs:
           foreach ($file in @('build/index.js','dist/index.html','node_modules/express/package.json')) {
             if (!(Test-Path (Join-Path $root $file))) { throw "Missing packaged runtime: $file" }
           }
+      - name: Locate and normalize Windows installer
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -Path desktop/dist -File -Filter '*.exe')
+          $files | Select-Object Name, Length | Format-Table
+          if ($files.Count -ne 1) { throw "Expected exactly one installer, found $($files.Count)" }
+          $target = 'LuposAI-Windows-x64.exe'
+          if ($files[0].Name -ne $target) {
+            Rename-Item -LiteralPath $files[0].FullName -NewName $target
+          }
       - uses: actions/upload-artifact@v4
         with:
-          name: CORE-Windows-Alpha
+          name: LuposAI-Windows-Alpha
           path: desktop/dist/LuposAI-Windows-x64.exe
           if-no-files-found: error
