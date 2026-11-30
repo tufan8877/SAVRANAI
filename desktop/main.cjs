@@ -36,7 +36,7 @@ else{
  const pixels=Buffer.alloc(32*32*4);
  for(let y=0;y<32;y++)for(let x=0;x<32;x++){const d=Math.hypot(x-15.5,y-15.5);if((d>9&&d<13)||d<5){const i=(y*32+x)*4;pixels[i]=90;pixels[i+1]=175;pixels[i+2]=239;pixels[i+3]=255;}}
  tray=new Tray(nativeImage.createFromBitmap(pixels,{width:32,height:32}));
- tray.setToolTip('INTEL AI CORE');tray.setContextMenu(menu());tray.on('click',show);
+ tray.setToolTip('LUPOSAI');tray.setContextMenu(menu());tray.on('click',show);
  win.on('close',e=>{if(!quitting&&tray){e.preventDefault();win.hide()}});
  app.on('activate',show);
  let voiceProcess;
