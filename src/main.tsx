@@ -235,28 +235,28 @@ function Assistant(){
       await engine.current.unlock()
       let answer='Hallo, hier ist CORE. Dies ist ein Sprachtest.'
       if(kind==='assistant'){
-        stage='Groq'
+        stage='KI-Modell'
         const response=await api('chat',session,{method:'POST',signal:controller.signal,body:JSON.stringify({text:'Antworte nur mit: Hallo, hier ist CORE.',language:'de'})})
         answer=''
         await consumeChat(response,piece=>{answer+=piece})
         if(!answer.trim())throw new Error('Keine Textantwort erhalten.')
       }
-      stage=kind==='tone'?'Lokaler Testton':'Fish Audio'
+      stage=kind==='tone'?'Lokaler Testton':'Sprachanbieter'
       let bytes:Uint8Array
       if(kind==='tone'){
         bytes=new Uint8Array(24000*2)
         const view=new DataView(bytes.buffer)
         for(let i=0;i<24000;i++)view.setInt16(i*2,Math.round(Math.sin(i*2*Math.PI*440/24000)*6000),true)
       }else{
-        const response=await api('speech',session,{method:'POST',signal:controller.signal,body:JSON.stringify({text:answer,voice:profile.voice})})
+        const response=await api('speech',session,{method:'POST',signal:controller.signal,body:JSON.stringify({text:answer,voice:config?.voices.some(v=>v.id===profile.voice)?profile.voice:undefined})})
         bytes=new Uint8Array(await response.arrayBuffer())
         if(bytes.length<2)throw new Error('Keine Audiodaten erhalten.')
       }
       stage='Audiowiedergabe'
       const size=bytes.length
-      setDiagnostic((kind==='assistant'?'Groq OK. ':'')+(kind==='tone'?'Testton bereit. ':'Fish Audio HTTP OK: '+size+' Bytes. ')+'Wiedergabe läuft …')
+      setDiagnostic((kind==='assistant'?'KI-Antwort OK. ':'')+(kind==='tone'?'Testton bereit. ':'Sprachanbieter HTTP OK: '+size+' Bytes. ')+'Wiedergabe läuft …')
       await engine.current.speak(async()=>new Response(bytes.slice().buffer),0.8,()=>{})
-      setDiagnostic((kind==='assistant'?'Groq OK. ':'')+(kind==='tone'?'Testton':'Fish Audio: '+size+' Bytes')+' – Wiedergabe beendet. Hast du etwas gehört?')
+      setDiagnostic((kind==='assistant'?'KI-Antwort OK. ':'')+(kind==='tone'?'Testton':'Sprachanbieter: '+size+' Bytes')+' – Wiedergabe beendet. Hast du etwas gehört?')
     }catch(error){setDiagnostic(stage+': '+(error instanceof Error?error.message:String(error)))}
     finally{clearTimeout(timeout);setDiagnosing(false)}
   }
@@ -860,7 +860,7 @@ function Assistant(){
     {businessOpen&&<SidePanel title="Business-Arbeitsbereich" close={()=>setBusinessOpen(false)}><div className="fields"><p className="muted">CORE für Unternehmen. Chat und Entwürfe sind verfügbar. Die folgenden Verwaltungsmodule befinden sich in Planung.</p>{businessModules.map(({icon:Icon,label,description})=><div key={label} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 0",borderBottom:"1px solid rgba(239,174,93,.2)"}}><Icon size={20}/><div style={{flex:1}}><strong>{label}</strong><p className="muted">{description}</p></div><small>Geplant</small></div>)}</div></SidePanel>}
     {panel&&<SidePanel title={titles[panel]} close={close}>
       {panel==='history'&&(guest||session&&!recovery?<History localMode={desktopLocal} guest={guest&&!desktopLocal} chats={chats} id={current} messages={messages} newChat={()=>{reset();close()}} open={id=>void openChat(id)} refresh={refresh} report={report} speak={text=>void speak(text)} busy={busy}/>:authMode&&<button className="action-btn" onClick={()=>setPanel('profile')}>Anmelden</button>)}
-      {panel==='settings'&&<><Settings profile={profile} config={config} save={save}/><section style={{padding:16,display:'grid',gap:10}}><h3>Sprachdiagnose</h3><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('tone')}>1. Testton abspielen</button><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('fish')}>2. Fish Audio testen</button><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('assistant')}>3. Groq + Sprachausgabe testen</button><p role="status" style={{overflowWrap:'anywhere'}}>{diagnostic}</p><p>Für den Mikrofontest anschließend den Sprachmodus starten und eine Frage stellen.</p></section></>}
+      {panel==='settings'&&<><Settings profile={profile} config={config} save={save}/><section style={{padding:16,display:'grid',gap:10}}><h3>Sprachdiagnose</h3><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('tone')}>1. Testton abspielen</button><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('fish')}>2. Eingestellte Stimme abspielen</button><button className="action-btn" disabled={diagnosing||busy} onClick={()=>void diagnose('assistant')}>3. KI + Sprachausgabe testen</button><p role="status" style={{overflowWrap:'anywhere'}}>{diagnostic}</p><p>Für den Mikrofontest anschließend den Sprachmodus starten und eine Frage stellen.</p></section></>}
       {panel==='memory'&&desktopLocal&&<div className="fields"><label className="check"><input type="checkbox" checked={profile.memory_enabled} onChange={e=>void save({...profile,memory_enabled:e.target.checked})}/> Erinnerungen bei KI-Anfragen verwenden</label><p className="muted">Notizen bleiben lokal gespeichert. Bei aktivierter Funktion können relevante Notizen an den KI-Anbieter übertragen werden. Keine Passwörter speichern.</p><form className="fields" onSubmit={e=>{e.preventDefault();if(memoryDraft.trim()&&localMemories.length<100){setLocalMemories(prev=>[...prev,memoryDraft.trim()]);setMemoryDraft('')}}}><textarea aria-label="Neue Erinnerung" maxLength={1000} value={memoryDraft} onChange={e=>setMemoryDraft(e.target.value)}/><button className="action-btn" disabled={!memoryDraft.trim()||localMemories.length>=100}>Erinnerung speichern</button></form>{localMemories.map((note,i)=><article className="memory-row" key={i}><p>{note}</p><button type="button" onClick={()=>{if(confirm('Erinnerung löschen?'))setLocalMemories(prev=>prev.filter((_,j)=>j!==i))}}>Löschen</button></article>)}</div>}
        {panel==='memory'&&!desktopLocal&&(!session||recovery?<button className="action-btn" onClick={()=>setPanel('profile')}>Anmelden</button>:<Memories userId={session.user.id} profile={profile} save={save} report={report}/>)}
       {panel==='integrations'&&<div className="fields"><p className="muted">Schnittstellen für zukünftige Versionen.</p><ul className="integrations">{config?.integrations.map(name=><li key={name}>{name}<small>Geplant</small></li>)}</ul></div>}
