@@ -18,7 +18,7 @@
     ],
     "win": {
       "target": "nsis",
-      "artifactName": "CORE-Alpha-Windows-${arch}.${ext}"
+      "artifactName": "LuposAI-Windows-${arch}.${ext}"
     },
     "directories": {
       "output": "dist"
