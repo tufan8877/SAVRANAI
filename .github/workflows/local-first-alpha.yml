@@ -37,5 +37,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: CORE-Windows-Alpha
-          path: desktop/dist/CORE-Alpha-Windows-x64.exe
+          path: desktop/dist/LuposAI-Windows-x64.exe
           if-no-files-found: error
