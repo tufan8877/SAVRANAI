@@ -75,14 +75,20 @@ else{
  const json={'Content-Type':'application/json'};
  const jobs={
  GEMINI_API_KEY:['https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{'x-goog-api-key':values.GEMINI_API_KEY}, {contents:[{parts:[{text:'Reply OK'}]}]}],
- GROQ_API_KEY:['https://api.groq.com/openai/v1/chat/completions',{Authorization:'Bearer '+values.GROQ_API_KEY},{model:'openai/gpt-oss-120b',messages:[{role:'user',content:'Reply OK'}],max_completion_tokens:128}],
+ GROQ_API_KEY:['https://api.groq.com/openai/v1/chat/completions',{Authorization:'Bearer '+values.GROQ_API_KEY},{model:'openai/gpt-oss-120b',messages:[{role:'user',content:'Reply OK'}],max_completion_tokens:512}],
  TAVILY_API_KEY:['https://api.tavily.com/search',{Authorization:'Bearer '+values.TAVILY_API_KEY},{query:'Vienna Austria',max_results:1,search_depth:'basic'}],
  ELEVENLABS_API_KEY:['https://api.elevenlabs.io/v1/text-to-speech/'+encodeURIComponent(values.ELEVENLABS_VOICE_ID||'pNInz6obpgDQGcFmaJgB')+'/stream?output_format=pcm_24000',{'xi-api-key':values.ELEVENLABS_API_KEY},{text:'Hallo.',model_id:'eleven_flash_v2_5'}]
  };
  const results=await Promise.all(Object.entries(jobs).map(async ([k,[endpoint,headers,body]])=>{
  if(!values[k])return [k,'Nicht eingerichtet'];
- try{const response=await fetch(endpoint,{method:'POST',headers:{...json,...headers},body:JSON.stringify(body),signal:AbortSignal.timeout(25000),redirect:'error'});
- if(!response.ok){await response.body?.cancel();return [k,({401:'API-Key ungültig',403:'Berechtigung fehlt',404:'Modell oder Stimme nicht verfügbar',429:'Limit oder Kontingent erreicht',402:'Guthaben oder Tarif prüfen'})[response.status]||'Anbieter meldet HTTP '+response.status]}
+ try{
+ if(k==='GROQ_API_KEY'){
+ const auth=await fetch('https://api.groq.com/openai/v1/models',{headers:{Authorization:'Bearer '+values[k]},signal:AbortSignal.timeout(15000),redirect:'error'});
+ if(!auth.ok){await auth.body?.cancel();return [k,'Schlüsselprüfung: HTTP '+auth.status]}
+ await auth.body?.cancel();
+ }
+ const response=await fetch(endpoint,{method:'POST',headers:{...json,...headers},body:JSON.stringify(body),signal:AbortSignal.timeout(25000),redirect:'error'});
+ if(!response.ok){await response.body?.cancel();return [k,({400:k==='GROQ_API_KEY'?'Schlüssel gültig, Chat-Anfrage abgelehnt (HTTP 400)':'Anfrage abgelehnt (HTTP 400)',401:'API-Key ungültig',403:'Berechtigung fehlt',404:'Modell oder Stimme nicht verfügbar',429:'Limit oder Kontingent erreicht',402:'Guthaben oder Tarif prüfen'})[response.status]||'Anbieter meldet HTTP '+response.status]}
  const data=k==='ELEVENLABS_API_KEY'?await response.arrayBuffer():await response.json();
  const valid=k==='ELEVENLABS_API_KEY'?data.byteLength>0:k==='GEMINI_API_KEY'?!!data.candidates?.[0]?.content?.parts?.length:k==='GROQ_API_KEY'?!!data.choices?.[0]?.message:Array.isArray(data.results)&&data.results.length>0;
  return [k,valid?'Funktionstest erfolgreich':'Keine verwertbare Antwort'];
