@@ -71,7 +71,7 @@ else{
  const saved=await localSettings.load();
  const keys=['GEMINI_API_KEY','GROQ_API_KEY','ELEVENLABS_API_KEY','ELEVENLABS_VOICE_ID','TAVILY_API_KEY'];
  const values={...saved};
- for(const k of keys)if(typeof changes?.[k]==='string'&&changes[k].length<=4096)values[k]=changes[k].trim();
+ for(const k of keys)if(typeof changes?.[k]==='string'&&changes[k].length<=4096)values[k]=localSettings.normalize(k,changes[k]);
  const json={'Content-Type':'application/json'};
  const jobs={
  GEMINI_API_KEY:['https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',{'x-goog-api-key':values.GEMINI_API_KEY}, {contents:[{parts:[{text:'Reply OK'}]}]}],
@@ -101,9 +101,23 @@ else{
  ipcMain.handle('core:settings-save',async(event,changes)=>{
  if(event.sender!==win.webContents||event.senderFrame?.parent!==null||!trusted(event.senderFrame.url))throw new Error('Nicht autorisiert');
  if(!changes||typeof changes!=='object'||Array.isArray(changes))throw new Error('Ungültige Einstellungen');
- const result=await dialog.showMessageBox(win,{type:'question',title:'CORE Einstellungen',message:'API-Einstellungen lokal speichern?',detail:'Die Schlüssel werden verschlüsselt gespeichert. CORE muss anschließend vollständig neu gestartet werden.',buttons:['Abbrechen','Speichern'],defaultId:0,cancelId:0});
+ const endpoints={GROQ_API_KEY:['https://api.groq.com/openai/v1/models','Authorization','Bearer '],GEMINI_API_KEY:['https://generativelanguage.googleapis.com/v1beta/models','x-goog-api-key','']};
+ for(const [k,[url,header,prefix]] of Object.entries(endpoints)){
+ if(typeof changes[k]!=='string'||!changes[k].trim())continue;
+ let value;try{value=localSettings.normalize(k,changes[k])}catch{return {saved:false,error:k+': Ungültiges Schlüsselformat'};}
+ try{
+ const response=await fetch(url,{headers:{[header]:prefix+value},signal:AbortSignal.timeout(15000),redirect:'error'});
+ await response.body?.cancel();
+ if(!response.ok)return {saved:false,error:k+': Schlüsselprüfung HTTP '+response.status};
+ }catch{return {saved:false,error:k+': Verbindung zur Schlüsselprüfung fehlgeschlagen'};}
+ }
+ const result=await dialog.showMessageBox(win,{type:'question',title:'LuposAI Einstellungen',message:'API-Einstellungen lokal speichern?',detail:'Die Schlüssel werden verschlüsselt gespeichert. CORE muss anschließend vollständig neu gestartet werden.',buttons:['Abbrechen','Speichern'],defaultId:0,cancelId:0});
  if(result.response!==1)return {saved:false};
  await localSettings.save(changes);
+ const verified=await localSettings.load();
+ for(const [k,v] of Object.entries(changes)){
+ if((verified[k]||'')!==localSettings.normalize(k,v))return {saved:false,error:'Lokale Speicherprüfung fehlgeschlagen: '+k};
+ }
  setTimeout(()=>{app.relaunch();app.exit(0)},1200);
  return {saved:true,restartRequired:true};
  });
