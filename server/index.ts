@@ -85,8 +85,12 @@ function signalFor(res: Response, timeout = 90_000) {
 }
 function upstreamError(res: Response, status: number, name: string) {
   console.warn('Upstream failure',name,status)
-  if (status === 429) return error(res,429,'provider_limit','CORE hat das Anfragelimit erreicht. Bitte warte einen Moment.')
-  return error(res,502,'provider_error','CORE konnte die Anfrage nicht verarbeiten.')
+  if (status === 429) return error(res,429,'provider_limit','Der KI-Anbieter hat das Anfragelimit erreicht. Bitte warte einen Moment.')
+  if (local) {
+    const reason: Record<number,string> = {400:'Anfrage oder Modell ungültig.',401:'API-Schlüssel ungültig.',402:'API-Guthaben oder Abrechnung prüfen.',403:'API-Zugriff verweigert.',404:'Modell oder Stimme nicht verfügbar.',422:'Anfrageparameter ungültig.'}
+    return error(res,502,'provider_error',name+' (HTTP '+status+'): '+(reason[status]||'Externer Dienst nicht verfügbar.')+' Bitte Funktionstest in den Einstellungen starten.')
+  }
+  return error(res,502,'provider_error','LuposAI konnte die Anfrage nicht verarbeiten.')
 }
 const activeChats = new Set<string>()
 const chatInput = z.object({
@@ -101,7 +105,7 @@ function systemMessage(language?:string): Message {
   return {role:'system',content:systemPrompt + preference}
 }
 app.post('/api/chat',async (req,res) => {
-  if (!chatReady) return error(res,503,'ai_config','Gemini oder Groq muss auf dem Server konfiguriert werden.')
+  if (!chatReady) return error(res,503,'ai_config','Gemini- oder Groq-API-Schlüssel in den Einstellungen hinterlegen.')
   const input = chatInput.safeParse(req.body)
   if (!input.success) return error(res,400,'input','Die Nachricht ist leer oder zu lang.')
   const requester = res.locals.userId ? String(res.locals.userId) : ipKeyGenerator(req.ip || 'unknown')
@@ -165,7 +169,13 @@ async function streamChat(input: z.infer<typeof chatInput>, res: Response) {
 }
 async function streamAnswer(messages:Message[],res:Response,save?: (answer:string)=>Promise<void>) {
   if (res.destroyed) return
-  const response = await provider.chat(messages,signalFor(res))
+  let response: globalThis.Response
+  try { response = await provider.chat(messages,signalFor(res)) } catch (e) {
+    if (!local) throw e
+    const match = e instanceof Error ? /Gemini HTTP (\d{3})/.exec(e.message) : null
+    if (match) return upstreamError(res,Number(match[1]),'Gemini')
+    return error(res,502,'provider_error','KI-Verbindung fehlgeschlagen. Internetverbindung und API-Funktionstest prüfen.')
+  }
   if (!response.ok || !response.body) {
     await response.body?.cancel()
     return upstreamError(res,response.status,'KI-Anbieter')
